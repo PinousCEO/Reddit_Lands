@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="1275" viewBox="0 0 850 1275">
+  <defs>
+    <filter id="feather" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <!-- Registered to the portrait illustration's upper-left flowering branch. -->
+  <path fill="white" filter="url(#feather)" d="M-40-40H474V69L398 69L357 67L340 115L294 113L286 137L233 146L211 132L209 157L169 161L137 148L145 177L98 185L86 190Q123 182 144 212L159 243L153 283L91 288L76 304L47 301L40 324L-10 351H-40Z"/>
+</svg>

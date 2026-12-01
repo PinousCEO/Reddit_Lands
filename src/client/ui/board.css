@@ -1,0 +1,460 @@
+/* The island board: growth of the island and today's requests. */
+.board {
+  width: min(560px, 100%);
+}
+
+.board__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+
+.board-growth {
+  padding: 14px 14px 12px;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #fff8e6 0%, #f6ead0 100%);
+  box-shadow: 0 0 0 1.5px var(--paper-edge) inset;
+}
+
+/* The ladder: every level the island can become, with the marks it has passed filled in. */
+.board-ladder {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.board-ladder li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  text-align: center;
+  animation: board-rise 420ms cubic-bezier(0.2, 1.2, 0.3, 1) both;
+}
+
+.board-ladder li:nth-child(2) { animation-delay: 40ms; }
+.board-ladder li:nth-child(3) { animation-delay: 80ms; }
+.board-ladder li:nth-child(4) { animation-delay: 120ms; }
+.board-ladder li:nth-child(5) { animation-delay: 160ms; }
+.board-ladder li:nth-child(6) { animation-delay: 200ms; }
+
+/* The line that joins one mark to the next. */
+.board-ladder li + li::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  right: calc(50% + 10px);
+  width: calc(100% - 20px);
+  height: 3px;
+  border-radius: 2px;
+  background: #e6d6b6;
+}
+
+.board-ladder li.is-past + li::before,
+.board-ladder li.is-past + li.is-now::before {
+  background: var(--leaf);
+}
+
+.board-ladder i {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fffaf0;
+  box-shadow: 0 0 0 3px #e6d6b6 inset;
+}
+
+.board-ladder .is-past i {
+  background: var(--leaf);
+  box-shadow: none;
+}
+
+.board-ladder .is-now i {
+  background: var(--coral);
+  box-shadow: 0 0 0 4px rgba(226, 128, 108, 0.25);
+  animation: board-pulse 1.8s ease-in-out infinite;
+}
+
+.board-ladder .is-now span {
+  color: var(--ink);
+}
+
+.board-ladder span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-ladder em {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 10px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-meter,
+.board-row__bar,
+.tag__bar {
+  position: relative;
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: #ead9b8;
+  overflow: hidden;
+}
+
+.board-meter i,
+.board-row__bar i,
+.tag__bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #8fbf78, var(--leaf));
+  transition: width 700ms cubic-bezier(0.2, 1, 0.3, 1);
+}
+
+/* A slow light across the filled part. */
+.board-meter i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  animation: board-sheen 2.6s ease-in-out infinite;
+}
+
+.board-growth__line {
+  margin: 9px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.board-growth__line b {
+  font-family: var(--display);
+  font-variation-settings: 'opsz' 72, 'SOFT' 100, 'WONK' 1;
+  font-weight: 640;
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.board-requests {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.board-requests__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.board-requests__head h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-variation-settings: 'opsz' 72, 'SOFT' 100, 'WONK' 1;
+  font-weight: 640;
+  font-size: 19px;
+}
+
+.board-requests__head span {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink-soft);
+}
+
+.board-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: #fffaf0;
+  box-shadow: 0 0 0 1.5px var(--paper-edge) inset;
+  animation: board-rise 420ms cubic-bezier(0.2, 1.2, 0.3, 1) both;
+  animation-delay: calc(var(--i, 0) * 60ms + 120ms);
+}
+
+.board-row--grant {
+  margin-top: 10px;
+}
+
+.board-row.is-ready {
+  background: #fff4dc;
+  box-shadow: 0 0 0 2px var(--coral) inset, 0 8px 18px -12px rgba(201, 99, 79, 0.7);
+}
+
+.board-row.is-done {
+  background: #f1f4e6;
+  box-shadow: 0 0 0 1.5px #d5e0c2 inset;
+}
+
+.board-row__icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #f3e6cb;
+  color: var(--coral-deep);
+}
+
+.board-row.is-done .board-row__icon {
+  background: #dfe9cf;
+  color: #5d8a4c;
+}
+
+.board-row__icon svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.board-row__text {
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 8px;
+}
+
+.board-row__text b {
+  grid-column: 1 / -1;
+  font-size: 14px;
+  font-weight: 720;
+  line-height: 1.25;
+}
+
+.board-row__text em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+p.board-row__text em {
+  grid-column: 1 / -1;
+}
+
+.board-row__bar {
+  height: 8px;
+}
+
+.board-row.is-ready .board-row__bar i,
+.board-row.is-done .board-row__bar i {
+  background: linear-gradient(90deg, #f0a48f, var(--coral));
+}
+
+.board-row__reward {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 760;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.board-row__go {
+  margin-top: 0;
+  height: 34px;
+  padding: 0 14px;
+  font-family: var(--body);
+  font-size: 13.5px;
+  letter-spacing: 0;
+}
+
+/* The button keeps still so it is easy to press: only its glow breathes. */
+.board-row.is-ready .board-row__go {
+  animation: board-glow 1.6s ease-in-out infinite;
+}
+
+.board-row__done {
+  min-width: 74px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 720;
+  color: #5d8a4c;
+}
+
+.board-error {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--coral-deep);
+}
+
+/* On the island's tag: how far along the island is, and today's three requests. */
+.tag__open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
+.tag__open:focus-visible {
+  outline: 2.5px solid var(--coral);
+  outline-offset: -5px;
+}
+
+.tag__growth {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 720;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tag__bar {
+  flex: 1;
+  min-width: 46px;
+  height: 7px;
+}
+
+.tag__pips {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 2px;
+}
+
+.tag__pips i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #d9c7a3 inset;
+}
+
+.tag__pips i.is-done {
+  background: var(--leaf);
+  box-shadow: none;
+}
+
+.tag__pips i.is-ready {
+  background: var(--coral);
+  box-shadow: 0 0 0 3px rgba(226, 128, 108, 0.28);
+  animation: board-pulse 1.4s ease-in-out infinite;
+}
+
+.tag__ready {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--coral);
+  color: #fffaf0;
+  font-size: 10.5px;
+  font-weight: 760;
+  animation: board-nudge 1.6s ease-in-out infinite;
+}
+
+.tag:hover .tag__name {
+  color: var(--coral-deep);
+}
+
+@keyframes board-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes board-pulse {
+  50% {
+    transform: scale(1.18);
+  }
+}
+
+@keyframes board-nudge {
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes board-glow {
+  50% {
+    box-shadow: 0 3px 0 var(--coral-deep), 0 0 0 5px rgba(226, 128, 108, 0.28);
+  }
+}
+
+@keyframes board-sheen {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (max-width: 480px) {
+  .board-row {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 9px 10px;
+  }
+  .board-row__icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+  }
+  /* The reward sits under the text, the button keeps its own column. */
+  .board-row__reward {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 13px;
+  }
+  .board-row__go,
+  .board-row__done {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  .board-ladder li {
+    font-size: 9.5px;
+  }
+  .board-ladder em {
+    font-size: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-ladder li,
+  .board-row,
+  .board-ladder .is-now i,
+  .board-meter i::after,
+  .board-row.is-ready .board-row__go,
+  .tag__pips i.is-ready,
+  .tag__ready {
+    animation: none;
+  }
+  .board-meter i,
+  .board-row__bar i,
+  .tag__bar i {
+    transition: none;
+  }
+}

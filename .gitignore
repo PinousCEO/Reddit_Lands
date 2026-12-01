@@ -1,0 +1,19 @@
+node_modules
+.DS_Store
+dist
+dist-standalone
+.env
+.env.*
+test-results
+test-results-*/
+playwright-report
+e2e/__screenshots__/*.tmp.png
+
+# Review screenshots are written by the tests.
+e2e/shots/
+# Design references and logo candidates stay on this machine: they are large, and reference images are not ours to publish.
+# Only the logo artwork the icon is made from is kept in the repository.
+design/*
+!design/lands-logos-island/
+design/lands-logos-island/*
+!design/lands-logos-island/10-sunrise-paper.png

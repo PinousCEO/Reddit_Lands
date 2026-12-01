@@ -1,0 +1,49 @@
+{
+  "private": true,
+  "name": "civ-islands",
+  "version": "0.1.0",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config vite.standalone.config.ts",
+    "dev:reddit": "devvit playtest",
+    "build": "vite build",
+    "build:standalone": "vite build --config vite.standalone.config.ts",
+    "preview:standalone": "vite preview --config vite.standalone.config.ts",
+    "deploy": "npm run typecheck && npm run test && devvit upload",
+    "launch": "npm run deploy && devvit publish",
+    "login": "devvit login",
+    "typecheck": "tsc --build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "shots": "playwright test e2e/screenshots.spec.ts"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "@devvit/start": "0.15.6",
+    "@devvit/web": "0.15.6",
+    "@fontsource-variable/fraunces": "^5.2.0",
+    "@fontsource-variable/figtree": "^5.2.0",
+    "@hono/node-server": "2.1.6",
+    "devvit": "0.15.6",
+    "hono": "4.13.17",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0",
+    "zustand": "5.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^24.13.3",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "typescript": "6.0.3",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

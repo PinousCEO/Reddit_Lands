@@ -1,0 +1,209 @@
+/* The survey pins are drawn in island coordinates, below the island controls and sheets. */
+.hud > .craft-site {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.craft-site[hidden] { display: none; }
+.craft-site, .craft-shelf {
+  --work-ink: #29473d;
+  --work-paper: #fff1cc;
+  --work-rim: #f6ca78;
+  font-family: var(--body);
+}
+.craft-site__ground, .craft-site__anchor { position: absolute; top: 0; left: 0; pointer-events: none; }
+.craft-site__boundary {
+  fill: #f7cf7550;
+  stroke: #fff0ad;
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  stroke-dasharray: 2 1;
+  filter: drop-shadow(0 1px 1px #805b2c);
+}
+.craft-site__light {
+  fill: none;
+  stroke: #fff8c6;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 10 90;
+  filter: drop-shadow(0 0 3px #ffd46b);
+  animation: work-trace 4.8s linear infinite;
+}
+.craft-site__pin {
+  position: absolute;
+  bottom: 10px;
+  left: 0;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  filter: drop-shadow(0 2px 2px #27382d66);
+}
+.craft-site__pin::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  width: 2px;
+  height: 10px;
+  background: var(--work-paper);
+  box-shadow: 1px 0 #315242;
+}
+.craft-site__anchor::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 6px;
+  transform: translate(-50%, -50%);
+  border: 1px solid #fff3bb;
+  border-radius: 50%;
+  background: #f5c665cc;
+  box-shadow: 0 0 8px 3px #ffe5a389;
+}
+.work-dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  color: var(--work-paper);
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 25%, #526c51, var(--work-ink) 72%);
+  box-shadow: inset 0 0 0 1px #2a443a, 0 1px 3px #31403166;
+}
+.work-dial__rim { position: absolute; inset: 0; width: 100%; height: 100%; }
+.work-dial__rim circle { fill: none; stroke: #768770; stroke-width: 3.3; stroke-linecap: round; }
+.work-dial__rim [data-fill='done'] { stroke: #e6b467; }
+.work-dial__rim [data-fill='active'] { stroke: #ffe8a8; animation: work-breathe 1.7s ease-in-out infinite alternate; }
+.work-dial__tool, .work-dial__tool svg { display: block; width: 20px; height: 20px; }
+.work-dial__tool svg { stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; }
+[data-stage='generating'] .work-dial__tool, [data-stage='revising'] .work-dial__tool {
+  transform-origin: 30% 85%;
+  animation: work-tap 2.1s ease-in-out infinite;
+}
+.craft-caption {
+  color: var(--work-paper);
+  background: var(--work-ink);
+  border-radius: 4px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+.craft-site__spark {
+  position: absolute;
+  width: 6px;
+  height: 9px;
+  background: #fff2ab;
+  clip-path: polygon(50% 0, 65% 36%, 100% 50%, 65% 64%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
+  animation: work-spark 2.6s ease-in-out infinite;
+}
+.craft-site__spark--left { left: -15px; bottom: 6px; }
+.craft-site__spark--right { left: 11px; bottom: 8px; animation-delay: -1.2s; }
+.craft-site:is([data-stage='ready'], [data-stage='failed'], [data-stage='reconnecting']) .craft-site__spark { display: none; }
+.craft-site:is([data-stage='ready'], [data-stage='failed'], [data-stage='reconnecting']) .craft-site__light { display: none; }
+.craft-site[data-stage='ready'] .craft-site__boundary { fill: #c9dfae45; stroke: #eff8c9; }
+.craft-site[data-stage='failed'] .craft-site__boundary { fill: #d8916650; stroke: #fbcda5; }
+[data-stage='reconnecting'] .work-dial__rim [data-fill='active'] { animation: none; }
+.craft-ready { display: grid; justify-items: center; gap: 1px; min-width: 44px; min-height: 44px; pointer-events: auto; }
+.craft-ready__model {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid #fff4cc;
+  background: radial-gradient(circle at 42% 32%, #fff7dc, #dccc9b);
+  box-shadow: 0 0 0 1px var(--work-ink);
+}
+.craft-ready__model::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  background: #80ad78;
+  border: 1px solid var(--work-paper);
+  border-radius: 50%;
+}
+.craft-ready__model .thumb, .craft-ready__model img { width: 100%; height: 100%; display: block; border-radius: 50%; object-fit: contain; }
+.craft-ready:focus-visible, .craft-failure button:focus-visible { outline: 2px solid #ffd879; outline-offset: 2px; border-radius: 5px; }
+.craft-failure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: min(230px, 64vw);
+  max-width: 100%;
+  padding: 5px 5px 5px 9px;
+  color: #613b2c;
+  background: #fff1d9;
+  border: 1px solid #bd8f71;
+  border-radius: 7px;
+  text-align: left;
+}
+.craft-site__pin:has(.craft-failure) { width: min(230px, 64vw); }
+.craft-failure__brief { grid-column: 1; overflow-wrap: anywhere; }
+.craft-failure strong { display: block; font-size: 13px; }
+.craft-failure p, .craft-failure small { margin: 2px 0; font-size: 12px; line-height: 1.35; }
+.craft-failure p { max-height: 8em; overflow: auto; overscroll-behavior: contain; pointer-events: auto; user-select: text; }
+.craft-site .craft-failure:has(.craft-failure__notes) p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; pointer-events: none; }
+.craft-failure button { display: grid; place-content: center; min-height: 44px; pointer-events: auto; }
+.craft-failure__dismiss { align-self: start; width: 44px; }
+.craft-failure__actions { grid-column: 1 / -1; display: flex; gap: 4px; margin-top: 4px; }
+.craft-failure__actions button { flex: 1; border-radius: 5px; font-size: 13px; font-weight: 700; }
+.craft-failure .craft-failure__retry { color: #fff4db; background: var(--work-ink); }
+.craft-failure__notes { color: #613b2c; text-decoration: underline; text-underline-offset: 2px; }
+.craft-failure small { grid-column: 1 / -1; }
+.craft-failure button svg { width: 15px; height: 15px; }
+
+/* Designs with no saved lot can still be checked at the Studio counter. */
+.craft-shelf {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 6px;
+  padding: 3px 9px 3px 4px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 8px;
+  color: var(--work-paper);
+  background: var(--work-ink);
+}
+.craft-shelf .work-dial { width: 28px; height: 28px; }
+.craft-shelf .work-dial__tool, .craft-shelf .work-dial__tool svg { width: 16px; height: 16px; }
+.craft-shelf .craft-ready { display: flex; align-items: center; gap: 5px; min-height: 44px; }
+.craft-shelf .craft-caption { overflow: hidden; text-overflow: ellipsis; }
+.craft-shelf .craft-failure { max-width: 100%; }
+.craft-shelf[data-stage='failed'] { padding: 0; }
+.craft-placement {
+  display: grid;
+  justify-items: stretch;
+  gap: 4px;
+  padding: 0 14px 12px;
+}
+.model-panel .craft-placement > button { width: 100%; min-height: 44px; height: auto; border-radius: 8px; font: 650 15px var(--body); }
+.model-panel .craft-place {
+  color: #fff2d8;
+  background: #365d4f;
+  border: 1px solid #284b40;
+  box-shadow: inset 0 0 0 1px #a0a081, 0 2px #233e35;
+}
+.model-panel .craft-relocate { color: #335247; background: none; text-decoration: underline; text-underline-offset: 3px; }
+.craft-placement p { display: grid; align-content: center; min-height: 44px; margin: 0; color: #823b2d; font-size: 13px; line-height: 1.35; }
+.craft-placement button:disabled { opacity: .55; }
+.craft-placement button:focus-visible { outline: 2px solid #9b7038; outline-offset: 2px; }
+@keyframes work-tap { 0%, 48%, 100% { transform: rotate(0); } 62% { transform: rotate(-15deg); } 72% { transform: rotate(12deg); } }
+@keyframes work-breathe { to { stroke: #e4b361; } }
+@keyframes work-trace { to { stroke-dashoffset: -100; } }
+@keyframes work-spark { 0%, 100% { transform: translateY(0) scale(.45); opacity: 0; } 45% { opacity: 1; } 76% { transform: translateY(-7px) scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .work-dial *, .craft-site__spark, .craft-site__light { animation: none !important; }
+}
+
+/* An order waiting its turn: the same marker, at rest, with a way to take it back. */
+.craft-site[data-stage="queued"] .craft-wait__cancel { position: static; margin-left: 2px; }
+.craft-site .craft-wait__cancel { display: grid; place-content: center; width: 32px; min-height: 32px; pointer-events: auto; border-radius: 50%; }

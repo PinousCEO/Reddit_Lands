@@ -1,0 +1,219 @@
+.splash {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: #7aaaa2;
+  color: #fff8e3;
+  text-align: center;
+}
+
+.splash-scene, .splash-scene__image, .splash-scene::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.splash-scene__image {
+  display: block;
+  object-fit: cover;
+  object-position: center 49%;
+}
+
+.splash-scene__camera {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 58%;
+}
+
+.splash-scene::after {
+  content: '';
+  background: linear-gradient(0deg, rgb(4 34 38 / .84), rgb(4 34 38 / .52) 15%, transparent 39%);
+}
+
+.splash__masthead {
+  position: absolute;
+  inset: 3% 5% auto;
+  height: 40%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  perspective: 850px;
+}
+
+.splash__lockup {
+  position: relative;
+  margin: 0;
+  width: min(74vw, 73.73vh);
+  aspect-ratio: 1200 / 651;
+  transform-origin: 50% 92%;
+}
+.splash__lockup .lands-logo {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 3px 2px rgb(76 53 33 / .14));
+}
+
+.splash__foot {
+  position: absolute;
+  inset: auto 0 max(5%, var(--safe-b));
+  margin-inline: auto;
+  width: min(86%, 34rem);
+  display: grid;
+  justify-items: center;
+  align-content: end;
+  gap: 5px;
+  text-shadow: 0 1px 4px #113a38, 0 2px 10px #123d3b;
+}
+
+.splash .tag__meta, .splash__message {
+  margin: 0;
+  font: 580 clamp(12px, 1.9vh, 16px)/1.25 var(--body);
+  color: #fff6df;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.island-arrival {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  background: #dceff0;
+}
+.island-arrival .splash__message { color: #375959; }
+
+.splash__enter {
+  display: inline-flex;
+  gap: .55em;
+  align-items: center;
+  justify-content: center;
+  margin-top: 7px;
+  padding: 0 24px;
+  min-height: 46px;
+  max-width: 100%;
+  border: 1px solid #fff6d3;
+  border-radius: 999px;
+  background: linear-gradient(#fff4cf, #f7d59d);
+  color: #274641;
+  box-shadow: inset 0 0 0 3px #f8e6bb, inset 0 0 0 4px #c5ac7e, 0 3px 0 #92744f, 0 6px 16px #072d326b;
+  font: 700 clamp(16px, 2.3vh, 20px)/1.15 var(--display);
+  transition: transform 150ms ease, filter 150ms ease;
+}
+
+.splash__enter svg { width: 19px; height: 19px; }
+@media (hover: hover) {
+  .splash__enter:hover { transform: translateY(-2px); filter: brightness(1.04); }
+}
+.splash__enter:active { transform: translateY(2px); }
+.splash__enter:focus-visible { outline: 3px solid white; outline-offset: 5px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .splash[data-logo-ready="false"] .splash__lockup { visibility: hidden; }
+  .splash-scene[data-art-ready="true"] .splash-scene__camera {
+    animation: cove-arrive 2.7s cubic-bezier(.19,.72,.22,1) backwards;
+  }
+  .splash[data-logo-ready="true"] .splash__lockup {
+    animation: paper-unfold 1.5s both;
+  }
+  .splash__lockup-light {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    mask: url('../art/lands-sunrise.webp') center / contain no-repeat;
+  }
+  .splash[data-logo-ready="true"] .splash__lockup-light::after {
+    content: '';
+    position: absolute;
+    inset: -20% 0;
+    background: linear-gradient(107deg, transparent 35%, rgb(255 233 159 / .19) 46%, rgb(255 245 207 / .42) 49%, transparent 59%);
+    animation: paper-sunlight 1.25s .48s ease-in-out both;
+  }
+  .splash-scene__canopy {
+    position: absolute;
+    inset: 0;
+    background: url('../art/paper-cove.webp') center 49% / cover no-repeat;
+    mask: url('../art/paper-cove-canopy-mask.svg') center 49% / cover no-repeat;
+    transform-origin: 0 47%;
+  }
+  .splash-scene[data-art-ready="true"] .splash-scene__canopy {
+    animation: leaves-arrive 2.7s ease-out, sea-breeze 6.8s 2.7s ease-in-out infinite alternate;
+  }
+}
+@keyframes cove-arrive {
+  from { transform: scale(1.115) translateY(1.3%); }
+  to { transform: none; }
+}
+@keyframes paper-unfold {
+  0% { opacity: .15; transform: translateY(18%) rotateX(-62deg) rotateZ(-2deg) scale(.92); animation-timing-function: cubic-bezier(.2,.7,.25,1); }
+  62% { opacity: 1; transform: translateY(-1.2%) rotateX(7deg) rotateZ(.45deg) scale(1.012); animation-timing-function: ease-in-out; }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes paper-sunlight {
+  from { transform: translateX(-72%); opacity: 0; }
+  20%, 75% { opacity: 1; }
+  to { transform: translateX(72%); opacity: 0; }
+}
+@keyframes leaves-arrive {
+  from { transform: rotate(-2deg); }
+  to { transform: rotate(0deg); }
+}
+@keyframes sea-breeze {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(-1.1deg); }
+}
+.splash[data-motion-paused] *,
+.splash[data-motion-paused] *::before,
+.splash[data-motion-paused] *::after { animation-play-state: paused !important; }
+@media (max-aspect-ratio: 1/1) {
+  .splash__masthead { inset-block-start: 7%; height: 34%; }
+  .splash__lockup { width: min(74vw, 62.67vh); }
+  .splash__foot { bottom: max(7%, var(--safe-b)); width: min(86%, 30rem); }
+}
+@media (max-aspect-ratio: 1/1) and (prefers-reduced-motion: no-preference) {
+  .splash-scene__canopy {
+    background-image: url('../art/paper-cove-portrait.webp');
+    mask-image: url('../art/paper-cove-canopy-portrait-mask.svg');
+    transform-origin: 0 26%;
+  }
+}
+@media (max-height: 340px) {
+  .splash__foot { inset-block-end: max(4%, var(--safe-b)); gap: 2px; }
+  .splash__enter { min-height: 42px; margin-top: 3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash__enter { transition: none; }
+}
+
+/* Today on this island: its name, the kind of day, and one line that matters to whoever is looking. */
+.splash-board { display: grid; justify-items: center; gap: 3px; margin-bottom: 2px; }
+.splash-board__name { font: 660 clamp(19px, 3.6vh, 28px)/1.05 var(--display); color: #fff8e3; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.splash-board__day { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; margin: 2px 0 0; font: 620 clamp(11px, 1.75vh, 14px)/1 var(--body); }
+.splash-board__day > * { padding: 4px 9px; border-radius: 999px; background: rgb(6 44 48 / .46); color: #fff6df; text-shadow: none; white-space: nowrap; }
+.splash-board__day b { background: #f7d59d; color: #274641; font-weight: 760; }
+.splash-board__line { margin: 3px 0 0; font: 600 clamp(12px, 1.9vh, 15px)/1.25 var(--body); color: #fff6df; text-wrap: balance; }
+@media (max-height: 360px) { .splash-board__day { display: none; } }
+
+/* Figures on the feed card are shown with icons, not sentences. */
+.splash-board__day > span { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.splash-board__day svg, .splash-stat svg { width: 1.05em; height: 1.05em; fill: currentColor; flex: none; }
+.splash-board__line { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 8px; }
+.splash-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgb(6 44 48 / .5);
+  color: #fff6df;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.splash-stat .coin { width: 1.05em; height: 1.05em; border-radius: 50%; display: inline-block; flex: none; }
+.splash-stat--main { background: #f7d59d; color: #274641; font-size: 1.12em; font-weight: 800; }
+.splash-stat--dim { opacity: 0.86; font-weight: 640; }

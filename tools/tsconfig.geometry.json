@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../dist/types/geometry",
+    "tsBuildInfoFile": "../dist/types/geometry/tsconfig.tsbuildinfo",
+    "rootDir": "../src/client/render/kit",
+    "lib": ["ES2023", "esnext.disposable"]
+  },
+  "include": ["../src/client/render/kit/**/*.ts"],
+  "references": [{ "path": "./tsconfig.shared.json" }]
+}

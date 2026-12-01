@@ -1,0 +1,71 @@
+.hud > .reach {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.reach__shore, .reach__edge, .reach__spark {
+  stroke-linejoin: round;
+}
+.reach__shore { stroke: #246e64; stroke-width: 5; stroke-opacity: .92; }
+.reach__edge { fill: none; stroke: #fff1ba; stroke-width: 2.5; }
+.reach__wave {
+  fill: none;
+  stroke: #fff2b7;
+  stroke-width: 5;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: reach-spread 1.35s cubic-bezier(.22,.62,.32,1) 2;
+}
+.reach__spark {
+  fill: none;
+  stroke: #fffdfa;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1 26;
+  animation: reach-ripple 2.7s linear infinite;
+}
+.reach__recipient { visibility: hidden; }
+.reach__source { visibility: hidden; }
+.reach__halo { animation: reach-halo 2s ease-out infinite; }
+.reach__recipient > use { filter: drop-shadow(0 1px 2px #24473e88); }
+.reach__trail {
+  fill: none;
+  stroke: #fff6cd;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-dasharray: 1 9;
+  filter: drop-shadow(0 1px 1px #26554e);
+  animation: reach-trail 1.4s linear infinite;
+}
+@keyframes reach-ripple {
+  0% { stroke-dashoffset: 27; opacity: .65; }
+  50% { opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: .65; }
+}
+@keyframes reach-trail { to { stroke-dashoffset: -20; } }
+@keyframes reach-halo { from { transform: scale(.75); opacity: 1; } to { transform: scale(1.55); opacity: .15; } }
+@keyframes reach-spread {
+  0% { transform: scale(.12); opacity: 0; }
+  24% { opacity: .8; }
+  100% { transform: scale(1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reach__wave, .reach__spark, .reach__trail, .reach__halo { animation: none; }
+}
+
+.place-tag[data-reached] {
+  background: #fff3ce;
+  outline: 2px solid #267064;
+  box-shadow: 0 0 0 4px #fff3d1, 0 4px 10px #384c3b55;
+}
+.hud > .reach-summary { padding-block: 10px; }
+.reach-summary .card__kicker { display: none; }
+.reach-summary .card__title, .reach-summary .building-summary__owner { margin-bottom: 3px; }
+.reach-summary .card__use { margin-block: 7px; }
+.reach-summary .building-summary__book { margin-bottom: 0; }

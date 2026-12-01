@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../dist/types/client",
+    "tsBuildInfoFile": "../dist/types/client/tsconfig.tsbuildinfo",
+    "customConditions": ["browser"],
+    "rootDir": "../src/client"
+  },
+  "include": ["../src/client/**/*"],
+  "exclude": ["../src/**/*.test.ts", "../src/client/render/kit"],
+  "references": [
+    { "path": "./tsconfig.geometry.json" },
+    {
+      "path": "./tsconfig.shared.json"
+    }
+  ]
+}

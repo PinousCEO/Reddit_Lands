@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 0 1440 960">
+  <defs>
+    <filter id="feather" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <!-- The soft outer edge runs through the sky, beyond the cut-paper leaves. -->
+  <path fill="white" filter="url(#feather)" d="M-40-40H595V86Q541 95 494 85L466 112L452 140L391 153L339 179L278 165L237 144L239 193L181 191L173 215L144 205L111 226L92 255Q153 236 186 262L228 290L240 357L190 364L142 354L106 395L68 386L32 429L-12 479H-40Z"/>
+</svg>

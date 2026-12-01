@@ -1,0 +1,142 @@
+.cove-motion {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: size;
+}
+
+.cove-motion__frame {
+  position: absolute;
+  width: max(100cqw, 150cqh);
+  aspect-ratio: 3 / 2;
+  left: 50%;
+  top: 49%;
+  transform: translate(-50%, -49%);
+}
+
+.cove-motion__beacon {
+  position: absolute;
+  left: 71.98%;
+  top: 34.25%;
+  width: 24%;
+  height: 4.1%;
+  transform: translateY(-50%);
+}
+
+.cove-motion__beam {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, #fff1bcad, #ffe9b64d 56%, transparent);
+  clip-path: polygon(0 47%, 100% 0, 100% 100%, 0 53%);
+  transform-origin: left center;
+  animation: cove-beacon-turn 8s ease-in-out -2s infinite;
+}
+
+.cove-motion__lens {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 5.2%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff9da 0 10%, #ffecabaf 25%, #ffc98600 70%);
+  animation: cove-lens-pulse 8s ease-in-out -2s infinite;
+}
+
+.cove-motion__flock {
+  position: absolute;
+  inset: 0;
+  animation: cove-flight 19s linear -1.9s infinite;
+}
+
+.cove-motion__gull {
+  position: absolute;
+  width: clamp(17px, 2.85cqw, 39px);
+  left: 7.1%;
+  top: 34.1%;
+}
+
+.cove-motion__gull:nth-child(2) {
+  width: clamp(14px, 2.2cqw, 30px);
+  left: 3.4%;
+  top: 35.8%;
+  --wing-delay: -.8s;
+}
+
+.cove-motion__gull:nth-child(3) {
+  width: clamp(12px, 1.75cqw, 24px);
+  left: 0;
+  top: 34.8%;
+  --wing-delay: -.38s;
+}
+
+.cove-motion__wing {
+  transform-box: view-box;
+  transform-origin: 21px 14px;
+  animation: cove-wingbeat 2.3s ease-in-out var(--wing-delay, 0s) infinite;
+}
+.cove-motion__wing--far { --downstroke: -.18; }
+
+.cove-motion__water {
+  position: absolute;
+  left: 28.2%;
+  top: 49.5%;
+  width: 23%;
+  height: 11.6%;
+  overflow: visible;
+  fill: #fff1b5;
+}
+
+.cove-motion__ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cove-water-shimmer 4.8s ease-in-out -2.2s infinite;
+}
+.cove-motion__ripple:nth-child(2) { animation-delay: -.9s; }
+.cove-motion__ripple:nth-child(3) { animation-delay: -3.5s; }
+.cove-motion__ripple:nth-child(4) { animation-delay: -.1s; }
+
+@keyframes cove-beacon-turn {
+  0%, 100% { transform: scaleX(1); opacity: .58; }
+  25%, 75% { transform: scaleX(.018); opacity: .32; }
+  50% { transform: scaleX(-1); opacity: .74; }
+}
+
+@keyframes cove-lens-pulse {
+  0%, 18%, 33%, 100% { transform: translate(-50%, -50%) scale(.78); opacity: .38; }
+  25% { transform: translate(-50%, -50%) scale(1.65); opacity: .96; }
+}
+
+@keyframes cove-flight {
+  0% { transform: translate(6%, 2%); opacity: 0; }
+  7% { opacity: .92; }
+  32% { transform: translate(30%, 3.8%); }
+  64% { transform: translate(58%, -.8%); }
+  87% { opacity: .76; }
+  100% { transform: translate(85%, -4%); opacity: 0; }
+}
+
+@keyframes cove-wingbeat {
+  0%, 43%, 100% { transform: scaleY(.91); }
+  18% { transform: scaleY(var(--downstroke, -.42)); }
+  70% { transform: scaleY(1.02); }
+}
+
+@keyframes cove-water-shimmer {
+  0%, 100% { opacity: 0; transform: translateX(-4px) scaleX(.56); }
+  47% { opacity: .76; transform: scaleX(1.08); }
+  78% { opacity: .18; transform: translateX(3px) scaleX(1.14); }
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .cove-motion__frame { width: max(100cqw, 66.6667cqh); aspect-ratio: 2 / 3; }
+  .cove-motion__beacon { left: 61.98%; top: 43.16%; width: 28%; height: 3.1%; }
+  .cove-motion__flock { top: 5%; }
+  .cove-motion__water { left: 29.4%; top: 53.3%; width: 23.5%; height: 8.1%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cove-motion { display: none; }
+  .cove-motion * { animation: none; }
+}
