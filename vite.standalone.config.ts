@@ -8,7 +8,6 @@ import { createMemoryKv } from './src/server/adapters/memoryKv';
 import { createOpenAiInterpreter } from './src/server/adapters/openAiInterpreter';
 import { createOpenAiGenerator } from './src/server/adapters/providers';
 import { createApi } from './src/server/app';
-import { requestTestPlayer, testIdentity, TEST_PLAYER_SLOTS } from './src/shared/api/testPlayers';
 import { PLAYTEST_FUNDS } from './src/server/services/walletService';
 
 /**
@@ -63,11 +62,7 @@ const mountApi = (server: Connect, world: DevWorld): void => {
       getContext: async (req) => {
         const name = (req.headers.get('x-dev-user') ?? 'dev_builder').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'dev_builder';
         const userId = name === 'dev_builder' ? 't2_dev' : `t2_${name}`;
-        const real = { userId, username: name };
-        const players = req.headers.get('x-dev-test-players') === '1';
-        const slot = players ? requestTestPlayer(req) : null;
-        return { postId: req.headers.get('x-dev-post') ?? 'dev-island', ...(slot ? testIdentity(real, slot) : real), subredditName: 'dev', playtestFunds: testFunds,
-          ...(players && { testPlayers: { slots: TEST_PLAYER_SLOTS, active: slot } }) };
+        return { postId: req.headers.get('x-dev-post') ?? 'dev-island', userId, username: name, subredditName: 'dev', playtestFunds: testFunds };
       },
     })
   );

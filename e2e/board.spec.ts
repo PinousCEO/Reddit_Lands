@@ -171,64 +171,75 @@ test('a shop shows its stars and gauge under its name, and moves up a grade only
   expect(errors).toEqual([]);
 });
 
-test('today’s one thing sits under the island’s tag, and a new day opens with yesterday’s result', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  const post = `today-${Date.now()}`;
-  const user = `d${Date.now() % 100000000}`;
-  const headers = { 'x-dev-post': post, 'x-dev-user': user, 'x-dev-open-land': '1' };
-  const query = `adaptive=0&quality=medium&post=${post}&user=${user}`;
-  const errors = await openGame(page, query);
-  // One line under the tag: none of three done, the building request first, and what it pays.
-  const today = page.getByTestId('today');
-  await expect(today).toBeVisible();
-  await expect(today.locator('.today__count')).toHaveText('0/3');
-  await expect(page.getByTestId('today-progress')).toHaveText('0/1');
-  await expect(page.getByTestId('day-card')).toHaveCount(0);
-  const tag = (await page.getByTestId('island-tag').boundingBox())!;
-  const pill = (await today.boundingBox())!;
-  expect(pill.y).toBeGreaterThanOrEqual(tag.y + tag.height - 12);
+test.describe('returning to the island', () => {
+  test.use({ hasTouch: true });
+  test('today’s one thing sits under the island’s tag, and a new day opens with yesterday’s result', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const post = `today-${Date.now()}`;
+    const user = `d${Date.now() % 100000000}`;
+    const headers = { 'x-dev-post': post, 'x-dev-user': user, 'x-dev-open-land': '1' };
+    const query = `adaptive=0&quality=medium&post=${post}&user=${user}`;
+    const errors = await openGame(page, query);
+    // One line under the tag: none of three done, the building request first, and what it pays.
+    const today = page.getByTestId('today');
+    await expect(today).toBeVisible();
+    await expect(today.locator('.today__count')).toHaveText('0/3');
+    await expect(page.getByTestId('today-progress')).toHaveText('0/1');
+    await expect(page.getByTestId('day-card')).toHaveCount(0);
+    const tag = (await page.getByTestId('island-tag').boundingBox())!;
+    const pill = (await today.boundingBox())!;
+    expect(pill.y).toBeGreaterThanOrEqual(tag.y + tag.height - 12);
 
-  // The player builds and opens a shop: the request is met, and the line asks to be tapped.
-  const cafe = await buildOwnedBuilding(page, headers, 'builtin:cafe');
-  expect((await page.request.post('/api/business/validate', { headers, data: { objectId: cafe.id, description: 'Coffee, cake and sandwiches' } })).ok()).toBe(true);
-  await openGame(page, query);
-  await expect(today).toHaveClass(/is-ready/);
-  await today.click();
-  await expect(page.getByTestId('board')).toBeVisible();
-  await page.getByTestId('board-collect-build').click();
-  await page.getByTestId('board-close').click();
-  await expect(today.locator('.today__count')).toHaveText('1/3');
-  await expect(today).not.toHaveClass(/is-ready/);
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: 'e2e/shots/today-pill.png' });
+    // The player builds and opens a shop: the request is met, and the line asks to be tapped.
+    const cafe = await buildOwnedBuilding(page, headers, 'builtin:cafe');
+    expect((await page.request.post('/api/business/validate', { headers, data: { objectId: cafe.id, description: 'Coffee, cake and sandwiches' } })).ok()).toBe(true);
+    await openGame(page, query);
+    await expect(today).toHaveClass(/is-ready/);
+    await today.click();
+    await expect(page.getByTestId('board')).toBeVisible();
+    await page.getByTestId('board-collect-build').click();
+    await page.getByTestId('board-close').click();
+    await expect(today.locator('.today__count')).toHaveText('1/3');
+    await expect(today).not.toHaveClass(/is-ready/);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: 'e2e/shots/today-pill.png' });
 
-  // More than a day later, back in the same browser: one card says how yesterday went.
-  expect((await page.request.get('/dev/advance?hours=30')).ok()).toBe(true);
-  await openGame(page, query);
-  const card = page.getByTestId('day-card');
-  await expect(card).toBeVisible();
-  await expect(page.getByTestId('day-card-net')).toHaveText(/^[+−][\d,]+$/);
-  await expect(today.locator('.today__count')).toHaveText('0/3');
-  await page.waitForTimeout(700);
-  await page.screenshot({ path: 'e2e/shots/day-card.png' });
-  // Its one button leads to today's requests.
-  await page.getByTestId('day-card-go').click();
-  await expect(card).toHaveCount(0);
-  await expect(page.getByTestId('board')).toBeVisible();
-  await page.getByTestId('board-close').click();
-  // It is shown once a day.
-  await openGame(page, query);
-  await expect(page.getByTestId('today')).toBeVisible();
-  await expect(card).toHaveCount(0);
+    // More than a day later, back in the same browser: one card says how yesterday went.
+    expect((await page.request.get('/dev/advance?hours=30')).ok()).toBe(true);
+    await openGame(page, query);
+    const card = page.getByTestId('day-card');
+    await expect(card).toBeVisible();
+    await expect(page.getByTestId('day-card-net')).toHaveText(/^[+−][\d,]+$/);
+    await expect(today.locator('.today__count')).toHaveText('0/3');
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: 'e2e/shots/day-card.png' });
+    // Its one button leads to today's requests.
+    await page.getByTestId('day-card-go').click();
+    await expect(card).toHaveCount(0);
+    await expect(page.getByTestId('board')).toBeVisible();
+    await page.getByTestId('board-close').click();
+    // It is shown once a day.
+    await openGame(page, query);
+    await expect(page.getByTestId('today')).toBeVisible();
+    await expect(card).toHaveCount(0);
 
-  await page.setViewportSize({ width: 390, height: 740 });
-  expect((await page.request.get('/dev/advance?hours=24')).ok()).toBe(true);
-  await openGame(page, query);
-  await expect(card).toBeVisible();
-  const box = (await card.boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(390);
-  await page.waitForTimeout(700);
-  await page.screenshot({ path: 'e2e/shots/day-card-phone.png' });
-  expect(errors).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 740 });
+    expect((await page.request.get('/dev/advance?hours=24')).ok()).toBe(true);
+    await openGame(page, query);
+    await expect(card).toBeVisible();
+    const box = (await card.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: 'e2e/shots/day-card-phone.png' });
+    const close = page.getByTestId('day-card-close');
+    for (const width of [390, 360, 320]) {
+      await page.setViewportSize({ width, height: 740 });
+      await close.tap({ trial: true });
+    }
+    await close.tap();
+    await expect(card).toHaveCount(0);
+    await expect(page.getByTestId('ledger')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
 });

@@ -12,7 +12,6 @@ import { gpuName } from '../render/quality';
 import { canEditObject, useGame } from '../state/store';
 import { Business } from './Business';
 import { BuildingSale } from './BuildingSale';
-import { TestPlayers } from './TestPlayers';
 import { Editor } from './Editor';
 import { Clock, PlaceLabels, SoundToggle } from './Ambient';
 import { Chatter } from './Chatter';
@@ -304,7 +303,6 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
           <i className="coin" aria-hidden />+{num(income.amount)} {t('hud.income')}
         </p>
       )}
-      {!editing && !cinematic && !selected && <TestPlayers />}
       {ledgerOpen && <Ledger />}
       {boardOpen && !editing && <IslandBoard />}
       {!editing && !cinematic && !boardOpen && !ledgerOpen && !marketOpen && !showTutorial && <DayCard />}

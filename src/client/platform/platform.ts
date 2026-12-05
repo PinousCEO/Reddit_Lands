@@ -4,7 +4,6 @@
  * requestExpandedMode must be called synchronously inside a trusted click.
  */
 
-import { TEST_PLAYER_HEADER, TEST_PLAYER_PARAM, requestedTestSlot } from '../../shared/api/testPlayers';
 
 type DevvitClient = typeof import('@devvit/web/client');
 
@@ -95,52 +94,14 @@ export const takeVisit = (islandId: string): string | null => {
 };
 
 /** In standalone mode ?post=<id> selects the island and ?user=<name> selects who you are. */
-const TEST_PLAYER_KEY = 'islands.testPlayer';
-
-/** The test player this browser tab plays as (0 = the account itself). Kept per tab, so two tabs can be two players. */
-export const testPlayerSlot = (): number => {
-  const pageSlot = new URLSearchParams(window.location.hash.slice(1)).get(TEST_PLAYER_PARAM);
-  if (pageSlot !== null) return requestedTestSlot(pageSlot) ?? 0;
-  try {
-    return requestedTestSlot(sessionStorage.getItem(TEST_PLAYER_KEY)) ?? 0;
-  } catch {
-    return 0;
-  }
-};
-
-export const setTestPlayerSlot = (slot: number): boolean => {
-  const url = new URL(window.location.href);
-  const fragment = new URLSearchParams(url.hash.slice(1));
-  fragment.set(TEST_PLAYER_PARAM, String(slot));
-  url.hash = fragment.toString();
-  try { history.replaceState(history.state, '', url); } catch { /* Some hosts restrict history. */ }
-  try {
-    if (slot) sessionStorage.setItem(TEST_PLAYER_KEY, String(slot));
-    else sessionStorage.removeItem(TEST_PLAYER_KEY);
-  } catch { /* The tab URL also carries the choice when storage is unavailable. */ }
-  return testPlayerSlot() === slot;
-};
-
-/** Keep the chosen test identity on every game request, including through an embedded host proxy. */
-export const gameRequest = (path: string, init: RequestInit = {}): Promise<Response> => {
-  const slot = new Headers(init.headers).get(TEST_PLAYER_HEADER);
-  if (!slot) return fetch(path, init);
-  const url = new URL(path, window.location.origin);
-  url.searchParams.set(TEST_PLAYER_PARAM, slot);
-  return fetch(url.pathname + url.search, init);
-};
+export const gameRequest = (path: string, init: RequestInit = {}): Promise<Response> => fetch(path, init);
 
 export const apiHeaders = (): Record<string, string> => {
-  const slot = testPlayerSlot();
-  if (client) {
-    return slot ? { 'x-test-player': String(slot) } : {};
-  }
+  if (client) return {};
   const params = new URLSearchParams(window.location.search);
   const post = params.get('post');
   const user = params.get('user');
   // ?openland=1 (standalone only) turns land ownership off, as it was before land existed.
   const open = params.get('openland') === '1';
-  const players = params.get('testplayers') === '1';
-  return { ...(post ? { 'x-dev-post': post } : {}), ...(user ? { 'x-dev-user': user } : {}), ...(open ? { 'x-dev-open-land': '1' } : {}),
-    ...(players && { 'x-dev-test-players': '1' }), ...(slot && { [TEST_PLAYER_HEADER]: String(slot) }) };
+  return { ...(post ? { 'x-dev-post': post } : {}), ...(user ? { 'x-dev-user': user } : {}), ...(open ? { 'x-dev-open-land': '1' } : {}) };
 };

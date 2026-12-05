@@ -164,7 +164,7 @@
 - [x] (2026-11-28) Devvit Redis에서 트랜잭션·잠금 확인: 앱 업그레이드 때 자가 점검이 돌고 로그에 남는다(10/10 통과). 모더레이터 메뉴 **Run game checks**로도 실행
 - [~] (2026-11-28) 실시간 동기화: 섬이 바뀌면 서버가 `island_<postId>` 채널로 알리고 보고 있는 사람이 바로 다시 읽는다. 코드와 업로드까지 했고, **두 계정으로 Reddit에서 받는 것은 미확인**. 20초 폴링은 그대로 남아 있다
 - [~] (2026-11-28) Reddit Gold 결제: 상품 3종(`devvit.json`의 `payments`), 주문 지급·환불 엔드포인트, Studio의 **Get more Gold** 버튼. 서버 규칙은 테스트로 확인했고, **Reddit에서 실제 구매 흐름은 미확인**. 정식 판매에는 Reddit의 상품 심사가 필요하다
-- [~] (2026-11-29) 테스트 플레이어: 작은 테스트 커뮤니티의 모더레이터는 계정 하나로 탭마다 Player 2·3이 될 수 있다(`shared/api/testPlayers.ts`). 서버 규칙과 화면은 확인했고 Reddit에서 보이는지는 미확인
+- [x] (2026-12-02) Removed the moderator test-player switch and alternate identities.
 - [x] (2026-11-29) 업그레이드 때 Reddit 서버 안에서 두 플레이어 플레이 점검이 돈다(7/7 통과) — `server/services/playCheck.ts`
 - [ ] Reddit 화면에서 사람이 직접 확인: 게시물 표시, 입장, 두 계정 동시 플레이, 폰 실기 — 사람 작업
 - [x] Devvit에서 설정한 OpenAI 모델에 접근할 수 있는지 확인했다. 새 3D 생성의 형상과 토폴로지 검사는 Studio 작업자가 수행한다.

@@ -21,11 +21,15 @@ it('the island bulletin reports the day, the head count and the real books, with
   const empty = bulletinText(island.name, await economy());
   expect(empty).toContain('Mango \\*Bay\\* · island bulletin');
   expect(empty).toContain('**0** places open');
-  expect(empty).toContain('Nobody has opened a shop here yet');
+  expect(empty).toContain('There are no shops open here right now.');
   expect(empty).not.toMatch(/Top owners/);
 
   const opened = await api.request('/business/validate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ objectId: cafe.id, description: 'Coffee and cake' }) });
   expect(opened.ok).toBe(true);
+  const opening = bulletinText(island.name, await economy());
+  expect(opening).toContain('**1** place open');
+  expect(opening).toContain('waiting for its first visitor of the day');
+  expect(opening).not.toContain('no shops open');
   now += (SLICES_PER_DAY - 2) * SLICE_MS;
   const firstDay = await economy();
   const today = bulletinText(island.name, firstDay);

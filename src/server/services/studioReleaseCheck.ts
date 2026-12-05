@@ -1,5 +1,4 @@
 import type { KeyValueStore } from '../ports/kv';
-import { TEST_PLAYER_SLOTS, testIdentity } from '../../shared/api/testPlayers';
 import { getBuiltinAsset, type AssetDef } from '../../shared/assets/catalog';
 import { isMuseumDesign } from '../../shared/assets/purpose';
 import type { IslandDTO } from '../../shared/api/contracts';
@@ -28,9 +27,6 @@ export const inspectStudioDeliveries = async (kv: KeyValueStore, postId: string)
   if (!island) return;
   const owners = new Set<string>(island.claims?.map(c => c.owner));
   for (const object of island.objects) if (object.owner) owners.add(object.owner);
-  for (const id of [...owners]) {
-    if (/^t2_[a-z0-9]+$/i.test(id)) for (const slot of TEST_PLAYER_SLOTS) owners.add(testIdentity({ userId: id, username: '' }, slot).userId);
-  }
   const placed = new Set(island.objects.map(o => o.assetId));
   const totals = { queued: 0, generating: 0, failed: 0, savedOnIsland: 0, designOnly: 0 };
   const latest = await kv.getMany([...owners].slice(0, 24).map(owner => 'studio:latest:' + owner));

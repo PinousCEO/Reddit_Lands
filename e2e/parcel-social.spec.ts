@@ -7,15 +7,13 @@ test.use({ hasTouch: true });
 
 test('Player 2 can sign Player 1’s unopened building directly from the island', async ({ page, context }) => {
   const owner = 'guestbooktester';
-  const post = 'two-slots-book-' + Date.now();
+  const post = 'two-users-book-' + Date.now();
   const headers = { 'x-dev-post': post, 'x-dev-user': owner, 'x-dev-open-land': '1' };
   const cafe = await buildOwnedBuilding(page, headers, 'builtin:cafe');
-  const query = `land=1&quality=low&testplayers=1&user=${owner}&post=${post}`;
+  const query = `land=1&quality=low&post=${post}`;
   const player2 = await context.newPage();
   await player2.setViewportSize({ width: 390, height: 680 });
-  await openGame(player2, query);
-  await player2.getByTestId('test-player-2').click();
-  await expect(player2.getByTestId('test-player-2')).toHaveClass('is-on');
+  await openGame(player2, query + '&user=guestbookvisitor');
   const skip = player2.getByTestId('welcome-skip');
   if (await skip.isVisible()) await skip.click();
   const focus = async (p: typeof page) => {
@@ -51,7 +49,7 @@ test('Player 2 can sign Player 1’s unopened building directly from the island'
   await expect(field).toBeFocused();
   await expect(writer.getByRole('heading')).toHaveText('Seaside Cafe');
   await expect(writer).toContainText('u/' + owner);
-  const note = 'Player 2 stopped by before opening day.\n해 질 때 다시 들를게요!';
+  const note = 'A visitor stopped by before opening day.\n해 질 때 다시 들를게요!';
   await field.fill(note);
   await player2.screenshot({ path: 'e2e/shots/guestbook-writing-phone.png', animations: 'disabled' });
   for (const [width, height, minWidth, minHeight] of [[390, 680, 350, 350], [320, 370, 280, 125], [960, 680, 500, 300]]) {
@@ -87,7 +85,7 @@ test('Player 2 can sign Player 1’s unopened building directly from the island'
   await expect(summary.getByRole('status')).toContainText('You signed the guestbook.');
   await summary.getByTestId('shop-district-open').tap();
   const book = player2.getByRole('dialog', { name: 'Guestbook' });
-  await expect(book).toContainText('Player 2 stopped by before opening day.');
+  await expect(book).toContainText('A visitor stopped by before opening day.');
   await player2.screenshot({ path: 'e2e/shots/guestbook-player-two.png', animations: 'disabled' });
   await book.getByRole('button', { name: 'Close' }).tap();
   await summary.getByRole('button', { name: 'Close' }).tap();
@@ -99,16 +97,16 @@ test('Player 2 can sign Player 1’s unopened building directly from the island'
     }).__engine.screenPositionOf(id), cafe.id);
     expect(point).toBeTruthy();
     await player2.touchscreen.tap(point!.x, point!.y);
-    await expect(book).toContainText('Player 2 stopped by before opening day.');
+    await expect(book).toContainText('A visitor stopped by before opening day.');
     await book.getByRole('button', { name: 'Close' }).tap();
     await expect(player2.getByTestId(tool)).toHaveAttribute('aria-selected', 'true');
   }
   await page.bringToFront();
-  await openGame(page, query);
+  await openGame(page, query + '&user=' + owner);
   await focus(page);
   await page.getByTestId('shop-district-open').click();
-  await expect(page.getByTestId('parcel-guestbook')).toContainText('Player 2 stopped by before opening day.');
-  await expect(page.getByTestId('parcel-guestbook')).toContainText('u/' + owner + '_player2');
+  await expect(page.getByTestId('parcel-guestbook')).toContainText('A visitor stopped by before opening day.');
+  await expect(page.getByTestId('parcel-guestbook')).toContainText('u/guestbookvisitor');
   await player2.close();
 });
 

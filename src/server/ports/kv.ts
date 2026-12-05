@@ -22,8 +22,6 @@ export type RequestContext = {
   userId: string | null;
   username: string | null;
   subredditName: string | null;
-  /** Set by the platform adapter when this caller may play as test players. Passed on to the client as is. */
-  testPlayers?: { slots: readonly number[]; active: number | null };
   /** Granted by the platform adapter for the designated private test installation or local development. */
   playtestFunds?: boolean;
 };

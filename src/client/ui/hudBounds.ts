@@ -1,4 +1,4 @@
-const controls = '.tag,.purse,.moods,.clock__menu,.stats,.books,.dock,.guide,.guide-pill,.card,.daily,.income,.saved,.testers,.cinema-exit,.craft-site__pin';
+const controls = '.tag,.purse,.moods,.clock__menu,.stats,.books,.dock,.guide,.guide-pill,.card,.daily,.income,.saved,.cinema-exit,.craft-site__pin';
 
 /** Bounds of the HUD elements that should never cover an island label. */
 export function watchHudBounds(hud: HTMLElement, includeRoofLabels = false) {

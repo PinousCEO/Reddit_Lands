@@ -4,7 +4,6 @@ import type { MenuItemRequest, OnAppInstallRequest, TriggerResponse, UiResponse 
 import { Hono } from 'hono';
 import devvitConfig from '../../devvit.json';
 import { islandChannel, type IslandSignal } from '../shared/api/realtime';
-import { TEST_PLAYER_MAX_MEMBERS, TEST_PLAYER_SLOTS, requestTestPlayer, testIdentity } from '../shared/api/testPlayers';
 import type { RequestContext } from './ports/kv';
 import { GAME_CONFIG } from '../shared/config/gameConfig';
 import { GOLD_PACKS, goldPack } from '../shared/economy/goldPacks';
@@ -64,31 +63,24 @@ const kv = createDevvitKv();
 /** Free starting Gold plus whatever was bought with Reddit Gold (see the payment endpoints below). */
 const gold = createStoredGold(kv, { name: 'reddit-gold', sandbox: false, packs: GOLD_PACKS });
 
-/** Whether this account may play as test players here: a moderator of a small test community. Remembered for a minute. */
-type TestAccess = 'none' | 'players' | 'funded';
-const testerCache = new Map<string, { at: number; access: TestAccess }>();
-const testAccess = async (userId: string, username: string, subredditName: string): Promise<TestAccess> => {
-  const key = `${subredditName}:${userId}`;
-  const known = testerCache.get(key);
-  if (known && Date.now() - known.at < 60_000) return known.access;
-  let access: TestAccess = 'none';
+const stipendCache = new Map<string, { at: number; eligible: boolean }>();
+const eligibleForStipend = async (userId: string, username: string, subredditName: string): Promise<boolean> => {
+  if (subredditName.toLowerCase() !== devvitConfig.dev.subreddit.toLowerCase()) return false;
+  const known = stipendCache.get(userId);
+  if (known && Date.now() - known.at < 60_000) return known.eligible;
   try {
     const [moderators, subreddit] = await Promise.all([reddit.getModerators({ subredditName, username }).all(), reddit.getCurrentSubreddit()]);
-    if (moderators.some((m) => m.username.toLowerCase() === username.toLowerCase()) && subreddit.numberOfSubscribers < TEST_PLAYER_MAX_MEMBERS) {
-      access = subreddit.type === 'private' && subreddit.name.toLowerCase() === devvitConfig.dev.subreddit.toLowerCase() ? 'funded' : 'players';
-    }
+    const eligible = subreddit.type === 'private' && subreddit.numberOfSubscribers < 200 &&
+      moderators.some(m => m.username.toLowerCase() === username.toLowerCase());
+    stipendCache.set(userId, { at: Date.now(), eligible });
+    return eligible;
   } catch (error) {
-    console.error('test player check failed', error);
+    console.error('Stipend eligibility check failed', error);
+    return false;
   }
-  testerCache.set(key, { at: Date.now(), access });
-  return access;
 };
 
-/**
- * Who is calling. Identity always comes from Reddit, never from the client. The one thing a client may ask for
- * is to play as one of its own test players, and that is granted only to a moderator of a small test community.
- */
-const whoIs = async (req: Request): Promise<RequestContext> => {
+const whoIs = async (): Promise<RequestContext> => {
   const real: RequestContext = {
     postId: context.postId ?? null,
     userId: context.userId ?? null,
@@ -96,12 +88,7 @@ const whoIs = async (req: Request): Promise<RequestContext> => {
     subredditName: context.subredditName ?? null,
   };
   if (!real.userId || !real.username || !real.subredditName) return real;
-  const access = await testAccess(real.userId, real.username, real.subredditName);
-  if (access === 'none') return real;
-  const slot = requestTestPlayer(req);
-  const testPlayers = { slots: TEST_PLAYER_SLOTS, active: slot };
-  const tester = { ...real, testPlayers, playtestFunds: access === 'funded' };
-  return slot === null ? tester : { ...tester, ...testIdentity({ userId: real.userId, username: real.username }, slot) };
+  return { ...real, playtestFunds: await eligibleForStipend(real.userId, real.username, real.subredditName) };
 };
 
 const studioGenerator = lazyGenerator(async () => {
@@ -125,7 +112,7 @@ const api = createApi({
     const c = await openAi();
     return c ? createOpenAiInterpreter(c.key, c.model, fetch as never) : null;
   }, mockInterpreter),
-  getContext: (req) => whoIs(req),
+  getContext: whoIs,
 });
 
 const internal = new Hono();
@@ -400,8 +387,7 @@ app.use('/api/*', async (c, next) => {
   const postId = context.postId;
   if (c.req.method !== 'POST' || !c.res.ok || !postId) return;
   try {
-    // The player who acted (their test player, if they are playing as one) is named so their own screen can skip the echo.
-    await realtime.send<IslandSignal>(islandChannel(postId), { changed: true, by: (await whoIs(c.req.raw)).userId, at: Date.now() });
+    await realtime.send<IslandSignal>(islandChannel(postId), { changed: true, by: context.userId ?? null, at: Date.now() });
   } catch (error) {
     console.error('realtime send failed', error);
   }

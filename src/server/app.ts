@@ -113,7 +113,7 @@ export const createApi = (deps: AppDeps): Hono => {
       const hidden = await hiddenAmong(deps.kv, assets.map((a) => a.id), ctx.userId);
       return c.json<InitResponse>({
         island,
-        viewer: { userId: ctx.userId, username: ctx.username, ...(ctx.testPlayers ? { testPlayers: ctx.testPlayers } : {}) },
+        viewer: { userId: ctx.userId, username: ctx.username },
         wallet,
         gold: ctx.userId
           ? {

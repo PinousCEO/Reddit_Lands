@@ -27,8 +27,6 @@ export type IslandDTO = {
 export type ViewerDTO = {
   userId: string | null;
   username: string | null;
-  /** Present only where the viewer may play as test players (see testPlayers.ts): the slots, and the one in use (null = themselves). */
-  testPlayers?: { slots: readonly number[]; active: number | null };
 };
 
 export type WalletDTO = {

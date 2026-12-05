@@ -59,7 +59,10 @@ export const bulletinText = (islandName: string, economy: EconomyDTO, /** What t
     lines.push('', closed ? '**Best places yesterday**' : '**Best places today, so far**', '');
     for (const p of busiest) lines.push(`- ${p.name}: ${coins(p.net)} Coins${p.fame > 0 ? ` · well known, it brought ${p.fame} new residents` : ''}`);
   }
-  if (!owners.length && !busiest.length) lines.push('', 'Nobody has opened a shop here yet. The first one has the whole island to itself.');
+  if (open.length === 0) lines.push('', 'There are no shops open here right now.');
+  else if (open.length === 1 && open[0].visitorsToday === 0) {
+    lines.push('', 'The shop is open and waiting for its first visitor of the day.');
+  }
   lines.push('', '*Open the post to build, collect and climb the board. This comment is rewritten once an island day.*');
   return lines.join('\n');
 };
