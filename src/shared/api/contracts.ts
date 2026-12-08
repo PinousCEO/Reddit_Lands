@@ -62,6 +62,7 @@ export type InitResponse = {
   assets: AssetDef[];
   economy: EconomyDTO;
   board?: BoardDTO;
+  note?: DayNoteDTO;
   tips?: TipsDTO;
   /** True when building is limited to land the player owns (always on Reddit). */
   landRules: boolean;
@@ -318,7 +319,14 @@ export type GradeResponse = { economy: EconomyDTO; wallet: WalletDTO; paid: numb
 export type BoardClaimRequest = { what?: 'request' | 'bonus' | 'grant'; id?: string; level?: number };
 export type BoardClaimResponse = { board: BoardDTO; wallet: WalletDTO; paid: number };
 
-export type EconomyResponse = { economy: EconomyDTO; board?: BoardDTO; tips?: TipsDTO; wallet: WalletDTO | null; loan?: LoanDTO; /** The island's current revision, so a client notices what others built or bought. */ revision?: number };
+/**
+ * The viewer's day as a note in the island post's comments: shared at most once an island day (see server dayNote.ts).
+ * `mock` is true where there are no comments to post to (the standalone game), and the interface says so.
+ */
+export type DayNoteDTO = { day: number; shared: boolean; url: string | null; mock: boolean; /** False until the viewer runs a place here. */ canShare: boolean };
+export type DayNoteResponse = { note: DayNoteDTO; /** What the note says, line by line. */ lines: string[] };
+
+export type EconomyResponse = { economy: EconomyDTO; board?: BoardDTO; note?: DayNoteDTO; tips?: TipsDTO; wallet: WalletDTO | null; loan?: LoanDTO; /** The island's current revision, so a client notices what others built or bought. */ revision?: number };
 
 /** The viewer's loan from the island bank. */
 export type LoanDTO = { owed: number; limit: number; step: number; interestPercentPerDay: number; /** Share of business income that goes to the bank while a loan is open. */ withheldPercent: number };

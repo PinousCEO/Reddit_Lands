@@ -59,6 +59,7 @@ The same spotlight answers other questions about the island:
 - **Neighbors shape your trade.** A landmark can draw residents to nearby shops. A fishery can ship through another player's harbor, and the harbor owner earns a share when the fish sell.
 - **Players trade with each other**: designs in the market (the creator earns on every copy), plots of land, and whole buildings.
 - **Guestbooks and mail.** Sign the guestbook of any plot or shop, or write to its owner privately.
+- **Share your day in the comments.** Once you run a place, the **Ledger** and the request board offer **Share in comments**. The app posts your day so far (places open, visitors, Coins after costs, your rank, requests met, your streak) as a reply under the island bulletin, written from the island’s books. You type nothing, and each player can share once an island day. **View comment** opens it.
 - **Realtime.** Changes made by other players arrive as they happen.
 
 ## How the Studio designs a building
@@ -83,7 +84,7 @@ You can build a shop, meet its customers and collect earnings with Coins. Studio
 
 - A signed-in player can report another player’s design. The design is covered for the reporter immediately. When enough distinct players report it, other viewers see a cover too.
 - Player briefs and business descriptions are passed to the interpreter as user input. The server validates the structured design or business data before the game uses it.
-- Island names and bulletins are plain text. The bulletin escapes Markdown in names and never writes `u/` mentions.
+- Island names, bulletins and shared day notes are plain text. They escape Markdown in names and never write `u/` mentions.
 - Moderator menu items: **Discover a new island**, **Rename this island**, **Update island bulletin**, **Run game checks**.
 
 ## Privacy and terms

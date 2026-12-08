@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
-import type { IslandDTO, ApiError, GoldDTO, BoardClaimRequest, BoardClaimResponse, TipsCollectResponse, GradeResponse, BusinessResponse, BuyResponse, EconomyResponse, CreateAssetResponse, FitAssetResponse, InitResponse, ListAssetResponse, ReportResponse, LoanResponse, MarketResponse, SaveIslandResponse } from '../shared/api/contracts';
+import type { IslandDTO, ApiError, GoldDTO, BoardClaimRequest, BoardClaimResponse, DayNoteResponse, TipsCollectResponse, GradeResponse, BusinessResponse, BuyResponse, EconomyResponse, CreateAssetResponse, FitAssetResponse, InitResponse, ListAssetResponse, ReportResponse, LoanResponse, MarketResponse, SaveIslandResponse } from '../shared/api/contracts';
 import { mockInterpreter, type Interpreter } from '../shared/validation/business';
-import { recordDailyVisit } from './services/dailyService';
+import { recordDailyVisit, streakOf } from './services/dailyService';
+import { createMockCrier, dayNoteFacts, dayNoteFor, dayNoteLines, dayNoteLock, dayNoteText, saveDayNote, type DayCrier } from './services/dayNote';
 import { applyPlan, businessRecordKey, changeFacility, getBusiness, openingDescription, setOfferPrice, validateBusiness, type BusinessResult, buyStock, changeStaff, upgradeBusiness } from './services/businessService';
 import type { PlacedObject } from '../shared/world/islandGenerator';
 import { regularsFor } from '../shared/economy/residentProfile';
@@ -49,6 +50,8 @@ export type AppDeps = {
   openBuild?: (req: Request) => boolean;
   /** Translates a business description into a proposal. Defaults to the keyword mock. */
   interpreter?: Interpreter;
+  /** Posts a player's day where the community reads it (the post's comments on Reddit). Defaults to a mock that posts nowhere. */
+  crier?: DayCrier;
 };
 
 const STATUS: Record<ServiceError['code'], 400 | 402 | 403 | 404 | 409 | 502> = {
@@ -80,6 +83,7 @@ export const createApi = (deps: AppDeps): Hono => {
   const payment = deps.payment ?? createSandboxGold(deps.kv);
   const jobs = deps.studioJobs ?? createStudioJobs({ kv: deps.kv, generator, payment, now, requireVisualReview: deps.requireVisualReview });
   const interpreter = deps.interpreter ?? mockInterpreter;
+  const crier = deps.crier ?? createMockCrier();
   const settledView = (postId: string) => withLock(deps.kv, islandLock(postId), async () => {
     const at = now();
     const island = await getOrCreateIsland(deps.kv, postId, at);
@@ -157,6 +161,7 @@ export const createApi = (deps: AppDeps): Hono => {
         assets: maskAssets(assets, hidden, ctx.userId),
         economy: maskEconomy(economy, island, hidden),
         board: await boardFor(deps.kv, island, economy, ctx.userId, now()),
+        ...(ctx.userId ? { note: await dayNoteFor(deps.kv, crier, ctx.postId, ctx.userId, economy.day, economy.places.some(p => p.operatorId === ctx.userId && p.licensed)) } : {}),
         tips: await tipsFor(deps.kv, island, economy, ctx.userId),
         landRules: !(deps.openBuild?.(c.req.raw) ?? false),
         loan: ctx.userId ? await getLoan(deps.kv, ctx.userId, now()) : null,
@@ -407,6 +412,7 @@ export const createApi = (deps: AppDeps): Hono => {
       return c.json<EconomyResponse>({
         economy: maskEconomy(economy, island, hidden),
         board: await boardFor(deps.kv, island, economy, ctx.userId, now()),
+        ...(ctx.userId ? { note: await dayNoteFor(deps.kv, crier, ctx.postId, ctx.userId, economy.day, economy.places.some(p => p.operatorId === ctx.userId && p.licensed)) } : {}),
         tips: await tipsFor(deps.kv, island, economy, ctx.userId),
         wallet: ctx.userId ? await getOrCreateWallet(deps.kv, ctx.userId) : null,
         ...(ctx.userId ? { loan: await getLoan(deps.kv, ctx.userId, now()) } : {}),
@@ -422,6 +428,35 @@ export const createApi = (deps: AppDeps): Hono => {
         },
         500
       );
+    }
+  });
+
+  /**
+   * Shares the caller's day so far in the island post's comments. The words come from the settled books, never
+   * from the client, and each player may share once an island day; asking again returns the note already posted.
+   */
+  api.post('/share/day', async (c) => {
+    const ctx = await deps.getContext(c.req.raw);
+    if (!ctx.postId) return c.json<ApiError>({ status: 'error', code: 'no_post', message: 'This view must be opened from a post.' }, 400);
+    if (!ctx.userId || !ctx.username) return c.json<ApiError>({ status: 'error', code: 'unauthorized', message: 'Log in first.' }, 401);
+    const postId = ctx.postId, userId = ctx.userId, username = ctx.username;
+    try {
+      const result = await withLock(deps.kv, dayNoteLock(postId, userId), async () => {
+        const { island, economy } = await settledView(postId);
+        const board = await boardFor(deps.kv, island, economy, userId, now());
+        const facts = dayNoteFacts(username, island, economy, board, userId, await streakOf(deps.kv, userId, now()));
+        if (!facts) return null;
+        const before = await dayNoteFor(deps.kv, crier, postId, userId, economy.day, true);
+        if (before.shared) return { note: before, lines: dayNoteLines(facts) };
+        const posted = await crier.post(postId, dayNoteText(facts));
+        await saveDayNote(deps.kv, postId, userId, economy.day, posted.url);
+        return { note: { ...before, shared: true, url: posted.url }, lines: dayNoteLines(facts) };
+      });
+      if (!result) return c.json<ApiError>({ status: 'error', code: 'bad_request', message: 'Open a shop here first: then there is a day to share.' }, 400);
+      return c.json<DayNoteResponse>(result);
+    } catch (error) {
+      console.error('share day failed', error);
+      return c.json<ApiError>({ status: 'error', code: 'internal', message: 'Could not post that. Try again in a moment.' }, 500);
     }
   });
 

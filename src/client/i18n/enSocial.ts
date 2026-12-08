@@ -1,4 +1,12 @@
 export const enSocial = {
+  'share.title': 'Share your day',
+  'share.lead': 'Posts today’s numbers in this post’s comments, under the island bulletin. Once a day.',
+  'share.go': 'Share in comments',
+  'share.busy': 'Posting…',
+  'share.done': 'Shared in the comments',
+  'share.again': 'You can share again tomorrow.',
+  'share.view': 'View comment',
+  'share.mock': 'Standalone game: there are no comments here, so nothing was posted.',
   'social.inbox': 'Mailbox',
   'social.emptyInbox': 'Your conversations about island properties appear here.',
   'social.emptyHint': 'Tap a neighbor’s shop or plot and choose Mail to write to its owner.',

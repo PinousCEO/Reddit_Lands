@@ -1,6 +1,6 @@
 import { mergeDraft } from './mergeDraft';
 import { create } from 'zustand';
-import type { BoardClaimRequest, BoardClaimResponse, BoardDTO, TipsCollectResponse, GradeResponse,
+import type { BoardClaimRequest, BoardClaimResponse, BoardDTO, DayNoteDTO, DayNoteResponse, TipsCollectResponse, GradeResponse,
   ApiError,
   BuildingTradeResponse,
   BuyLandResponse,
@@ -141,6 +141,13 @@ type GameState = {
   tips: Record<string, number>;
   /** Empties one jar. Returns what was paid, or null when nothing was. */
   collectTips: (objectId: string) => Promise<number | null>;
+  /** The viewer's day as a note in the post's comments: whether it may be shared, and where it went. */
+  note: DayNoteDTO | null;
+  /** What the shared note says, once this session has posted it. */
+  noteLines: string[] | null;
+  noteBusy: boolean;
+  /** Posts the note. Returns null on success, otherwise what to say. */
+  shareDay: () => Promise<string | null>;
   /** How far the island has grown and what is asked of the viewer today. */
   board: BoardDTO | null;
   boardOpen: boolean;
@@ -784,6 +791,28 @@ export const useGame = create<GameState>((set, get) => {
     boardBusy: false,
     openBoard: () => set({ boardOpen: true, ledgerOpen: false, mailboxOpen: false, marketTab: null, businessFor: null, cinematic: false, selected: null }),
     closeBoard: () => set({ boardOpen: false }),
+    note: null,
+    noteLines: null,
+    noteBusy: false,
+    shareDay: async () => {
+      if (get().noteBusy) return null;
+      set({ noteBusy: true });
+      try {
+        const res = await gameRequest('/api/share/day', { method: 'POST', headers: apiHeaders() });
+        if (!res.ok) {
+          const error: ApiError = await res.json();
+          return error.message || t('market.error.generic');
+        }
+        const shared: DayNoteResponse = await res.json();
+        set({ note: shared.note, noteLines: shared.lines });
+        return null;
+      } catch (error) {
+        console.error('Failed to share the day', error);
+        return t('market.error.generic');
+      } finally {
+        set({ noteBusy: false });
+      }
+    },
     claimBoard: async (claim) => {
       if (get().boardBusy) return t('market.error.generic');
       set({ boardBusy: true });
@@ -882,7 +911,7 @@ export const useGame = create<GameState>((set, get) => {
         const owned = sameViewer
           ? [...new Set([...(data.owned ?? []), ...current.owned])] : data.owned ?? [];
         const gold = sameViewer && previousGold !== current.gold ? current.gold : data.gold ?? null;
-        set({ ...(data.daily ? { daily: data.daily } : {}), ...(dayCard ? { dayCard } : {}), showTutorial, load: 'ready', island: data.island, viewer: data.viewer, wallet: data.wallet ?? null, gold, owned, economy: data.economy ?? null, board: data.board ?? null, tips: data.tips ?? {}, loan: data.loan ?? null, landRules: data.landRules !== false,
+        set({ ...(data.daily ? { daily: data.daily } : {}), ...(dayCard ? { dayCard } : {}), showTutorial, load: 'ready', island: data.island, viewer: data.viewer, wallet: data.wallet ?? null, gold, owned, economy: data.economy ?? null, board: data.board ?? null, note: data.note ?? null, tips: data.tips ?? {}, loan: data.loan ?? null, landRules: data.landRules !== false,
           ...(data.viewer.userId !== current.viewer?.userId || data.island.id !== current.island?.id ? { parkedEdit: null, edit: null, studioResult: null } : {}),
         });
         if (!preview) void get().fetchMail();
@@ -1259,7 +1288,7 @@ export const useGame = create<GameState>((set, get) => {
         const before = get().wallet?.balance;
         const after = data.wallet?.balance;
         const gained = before !== undefined && after !== undefined ? after - before : 0;
-        set({ economy: data.economy, ...(data.board ? { board: data.board } : {}), ...(data.tips ? { tips: data.tips } : {}), ...(data.loan ? { loan: data.loan } : {}), ...(data.wallet ? { wallet: data.wallet } : {}), ...(gained > 0 ? { income: { amount: gained, at: Date.now() } } : {}) });
+        set({ economy: data.economy, ...(data.board ? { board: data.board } : {}), ...(data.note ? { note: data.note, ...(data.note.shared ? {} : { noteLines: null }) } : {}), ...(data.tips ? { tips: data.tips } : {}), ...(data.loan ? { loan: data.loan } : {}), ...(data.wallet ? { wallet: data.wallet } : {}), ...(gained > 0 ? { income: { amount: gained, at: Date.now() } } : {}) });
         if (!preview) void get().fetchMail();
         // Somebody else built or bought land since this screen loaded: show it.
         if (data.revision !== undefined && data.revision !== get().island?.revision) void refreshIsland();

@@ -21,13 +21,13 @@ const LEVELS: Record<IslandLevelId, string> = { hamlet: 'Hamlet', village: 'Vill
 const plain = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, 40).replace(/([\\`*_~[\]()<>#|/])/g, '\\$1');
 const coins = (n: number): string => `${n < 0 ? '−' : '+'}${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
 
-export const bulletinText = (islandName: string, economy: EconomyDTO, /** What the island has become (an index into ISLAND_LEVELS). */ level?: number): string => {
+export const bulletinText = (islandName: string, economy: EconomyDTO, /** What the island has become (an index into ISLAND_LEVELS). */ level?: number, /** The island's own day number, counted from its founding. */ islandDay?: number): string => {
   const [today, what] = EVENTS[economy.event] ?? EVENTS.calm;
   const [tomorrow] = EVENTS[economy.tomorrow] ?? EVENTS.calm;
   const open = economy.places.filter(p => p.licensed);
   const visits = economy.places.reduce((sum, p) => sum + p.placeVisitorsToday, 0);
   const lines = [
-    `**${plain(islandName)} · island bulletin, day ${economy.day}**`,
+    `**${plain(islandName)} · island bulletin, day ${islandDay ?? economy.day}**`,
     '',
     `Today is **${today}**. ${what} Tomorrow: ${tomorrow}.`,
     '',

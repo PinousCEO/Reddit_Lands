@@ -29,6 +29,12 @@ const readStreak = (raw: string | undefined): VisitRecord | null => {
   }
 };
 
+/** How many days in a row the player has come, counting today or, before today's visit is recorded, up to yesterday. */
+export const streakOf = async (kv: KeyValueStore, userId: string, now: number): Promise<number> => {
+  const record = readStreak(await kv.get(`daily:${userId}`));
+  return record && record.day >= Math.floor(now / DAY_MS) - 1 ? record.streak : 0;
+};
+
 /**
  * Grants today's gift if it is due. A player's very first visit grants
  * nothing extra: the starting Coins are the welcome.

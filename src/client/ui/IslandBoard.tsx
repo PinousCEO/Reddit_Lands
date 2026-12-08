@@ -8,6 +8,7 @@ import { sound } from '../audio/sound';
 import { useGame } from '../state/store';
 import { IconX } from './icons';
 import './board.css';
+import { ShareDay } from './ShareDay';
 
 const ICONS: Record<BoardRequestDTO['id'], string> = {
   build: 'M4 16.500 11.500 9l2 2L6 18.500H4zM12.500 8l2-2 2 2-2 2zM3 5.500 5.500 3 8 5.500 5.500 8z',
@@ -118,6 +119,7 @@ export const IslandBoard = () => {
             )}
             {board.requests.length > 0 && !runsPlace && <p className="board-note" data-testid="board-noshop">{t('board.noShop')}</p>}
             {error && <p className="board-error" role="alert" data-testid="board-error">{error}</p>}
+            <ShareDay />
           </section>
         </div>
       </section>

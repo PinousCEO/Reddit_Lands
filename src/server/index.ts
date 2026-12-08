@@ -16,6 +16,7 @@ import { islandNameFor } from '../shared/world/islandNames';
 import { cleanIslandName, islandKey, islandNameKey, loadIsland, renameIsland } from './services/islandService';
 import { islandLock, withLock } from './services/lock';
 import { bulletinText } from './services/bulletin';
+import { islandDayOf, type DayCrier } from './services/dayNote';
 import { noteGrowth } from './services/boardService';
 import { levelFor } from '../shared/economy/progress';
 import { settleIsland } from './services/ecoService';
@@ -102,7 +103,28 @@ const studioJobs = createStudioJobs({
     await scheduler.runJob({ name: 'studio-design', data: { key }, runAt: new Date(Date.now() + Math.max(1000, delayMs)) });
   },
 });
+/**
+ * A player's day goes under the island's bulletin, as a reply written by the app: the bulletin stays the one pinned
+ * comment and the days gather beneath it. With no bulletin to reply to, the note is a comment on the post itself.
+ */
+const crier: DayCrier = {
+  isMock: false,
+  post: async (postId, text) => {
+    let parent = await kv.get(bulletinKey(postId));
+    if (!parent || !/^t1_/.test(parent)) {
+      await postBulletin(postId).catch(error => console.error('bulletin for a day note failed', error));
+      parent = await kv.get(bulletinKey(postId));
+    }
+    const under = async (id: string) => reddit.submitComment({ id: id as `t1_${string}` | `t3_${string}`, text });
+    const comment = parent && /^t1_/.test(parent)
+      ? await under(parent).catch(async error => { console.error('day note could not reply to the bulletin', error); return under(postId); })
+      : await under(postId);
+    return { id: comment.id, url: `https://www.reddit.com${comment.permalink}` };
+  },
+};
+
 const api = createApi({
+  crier,
   studioJobs,
   requireVisualReview: true,
   kv,
@@ -157,7 +179,7 @@ const postBulletin = async (postId: string): Promise<'posted' | 'updated' | 'no 
   const { island, economy, level } = read;
   // Designs covered up by moderation are not named in public.
   const hidden = await hiddenAmong(kv, island.objects.map(o => o.assetId), null);
-  const text = bulletinText(island.name, maskEconomy(economy, island, hidden), level);
+  const text = bulletinText(island.name, maskEconomy(economy, island, hidden), level, islandDayOf(economy.day, island.createdAt));
   const existing = await kv.get(bulletinKey(postId));
   if (existing && /^t1_/.test(existing)) {
     try {
@@ -323,6 +345,15 @@ const runChecks = async (why: string): Promise<{ ok: boolean; summary: string }>
           && (await reddit.getCurrentSubreddit()).type === 'private') {
         await inspectStudioDeliveries(kv, mine[0].id);
         console.log('island bulletin (upgrade):', await postBulletin(mine[0].id).catch(error => 'FAILED ' + String(error)));
+        // A day note is a reply under that bulletin. Post one and take it away again, so the thread stays clean.
+        console.log('day note (upgrade):', await (async () => {
+          const posted = await crier.post(mine[0].id, '*Checking that players can share their day here. This note removes itself.*');
+          if (!posted.id) return 'FAILED no comment id';
+          const comment = await reddit.getCommentById(posted.id as `t1_${string}`);
+          const reply = comment.parentId.startsWith('t1_');
+          await comment.delete();
+          return `posted ${reply ? 'as a reply under the bulletin' : 'on the post'} and removed (${posted.url})`;
+        })().catch(error => 'FAILED ' + String(error)));
       }
       return `${mine.length} of the ${posts.length} newest posts${mine.length ? `: ${mine.slice(0, 5).map((post) => post.id).join(', ')}` : ''}`;
     }),

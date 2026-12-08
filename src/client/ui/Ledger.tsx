@@ -10,6 +10,7 @@ import type { MessageKey } from '../i18n/en';
 import { tr } from '../i18n/rich';
 import { useGame } from '../state/store';
 import { IconX } from './icons';
+import { ShareDay } from './ShareDay';
 import { Thumb } from './Market';
 
 const signed = (n: number): string => (n > 0 ? `+${num(n)}` : num(n));
@@ -130,6 +131,7 @@ export const Ledger = () => {
           <section className="bz-block">
             <h3>{t('ledger.yours')}</h3>
             {mine.length === 0 ? <p className="lg-empty">{t('ledger.noneYours')}</p> : mine.map((p) => <Row key={p.objectId} p={p} mine assetId={assetOf.get(p.objectId)} />)}
+            <ShareDay />
           </section>
 
           <section className="bz-block">
