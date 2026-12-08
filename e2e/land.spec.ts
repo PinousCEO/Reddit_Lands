@@ -134,9 +134,12 @@ test('buy land, build only inside it, and others cannot touch it', async ({ page
   await waitFrames(page, 40);
   await page.screenshot({ path: 'e2e/shots/35-land-built.png' });
 
-  // Create opens the Studio workshop over the draft. Nothing is marked on the map: the unsaved well waits
-  // underneath, and the workshop says so.
+  // Create new asks for a spot on the island and says the draft is safe. With no spot in mind the workshop opens
+  // over the draft instead: nothing is marked on the map, the unsaved well waits underneath, and the workshop says so.
   await page.getByTestId('asset-create').click();
+  await expect(page.getByTestId('studio-pick')).toBeVisible();
+  await expect(page.getByTestId('studio-draft-safe')).toBeVisible();
+  await page.getByTestId('asset-workshop').click();
   await expect(page.getByTestId('workshop')).toBeVisible();
   await expect(page.getByTestId('workshop-draft-safe')).toBeVisible();
   await expect(page.getByTestId('workshop-size')).toHaveText('2 × 2 tiles');

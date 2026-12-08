@@ -447,6 +447,8 @@ export const en = {
   'market.kind': 'What to create',
   'studio.title': 'Studio',
   'studio.pickTitle': 'Mark your lot',
+  'studio.draftSafe': 'What you are building stays as it is while the piece is made.',
+  'studio.noSpot': 'No spot yet? Design it by size',
   'studio.pickHintLand': 'Mark a spot on your land, up to {max} × {max} tiles, or your coastal waters for a boat or pier. You can buy the missing tiles.',
   'studio.needsWater': 'Choose a lot at least half in the water for this design.',
   'coast.village': 'Coastal village landmark',

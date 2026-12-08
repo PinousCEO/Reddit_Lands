@@ -2,6 +2,14 @@
 
 실제로 실행한 결과만 적는다. 실행하지 않은 것은 "미검증"으로 표시한다.
 
+## 2026-12-08 Create new는 다시 섬 위에서 자리를 잡는다
+
+- **문제(사용자 지적):** 작업실에서는 크기만 고르므로 실제로 지어질 자리가 보이지 않는다. 예전 방식(섬 위에 자리 표시)으로 돌아가되, 꾸미던 것이 주문과 함께 사라지던 문제는 없어야 한다.
+- **변경:** Build → Objects → **Create new**가 다시 섬 위 자리 표시(`startLot`)로 이어진다. 자리 표시 패널에 "What you are building stays as it is while the piece is made."를 적었고, 자리 없이 크기만으로 만들고 싶을 때를 위해 같은 패널에 작업실로 가는 버튼(**No spot yet? Design it by size**)을 뒀다. 마켓 → Create는 그대로 작업실을 연다. 주문 로직은 바꾸지 않았다: 자리 주문도 12/8 "꾸미던 것 보존" 변경(`keepBuilding`)으로 이미 초안을 건드리지 않는다.
+- **확인(`e2e/studio-lot.spec.ts` 신규, 실제 Chrome 1280×800):** 땅 5×4 → 나무 하나 놓기(저장 안 함) → Create new → 섬 위에 3×3 표시 → 설명 → 주문. 주문 직후 편집기가 열려 있고 초안에 나무가 그대로 있으며(서버에는 아직 없음) Undo가 켜져 있다. 완성되면 그 자리에 View design → Place here → Save, 서버 섬에 나무와 새 조각상이 같이 저장되고 조각상은 표시한 3×3 안에 있다. 스크린샷 4장을 직접 봤다.
+- **회귀:** 타입 검사 성공, 단위 498 / 498, E2E `land`, `market`, `studio-correction`, `editor`, `studio-lot`, `ambient` 50 / 50(작업실은 새 버튼을 거쳐 열도록 헬퍼를 고쳤다).
+- **미검증:** Reddit 실화면에서 같은 흐름.
+
 ## 2026-12-08 땅·건물 매물을 게시글 댓글로 알림
 
 최종 실행: 타입 검사 성공, 단위 498 / 498, E2E `parcel`, `land`, `share-day`, `business`, `parcel-social` 20 / 20, `vite build` 성공.

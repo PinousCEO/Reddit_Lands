@@ -154,6 +154,7 @@ export const Studio = () => {
         </div>
         <h2 className="studio__title">{t('studio.pickTitle')}</h2>
         <p className="studio__hint">{t(landRules ? 'studio.pickHintLand' : 'studio.pickHint', { max: MAX_LOT })}</p>
+        <p className="studio__hint studio__safe" data-testid="studio-draft-safe">{t('studio.draftSafe')}</p>
         {note && !offer && (
           <p className="studio__note" role="alert" key={note} data-testid="studio-note">
             {t(`studio.note.${note}`)}
@@ -179,6 +180,8 @@ export const Studio = () => {
             )}
           </div>
         )}
+        {/* No spot in mind: the piece can be designed by size alone and set down later. */}
+        <button className="studio__ghost studio__workshop" onClick={a.openWorkshop} data-testid="asset-workshop">{t('studio.noSpot')}</button>
       </aside>
     );
   }

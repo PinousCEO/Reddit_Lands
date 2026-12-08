@@ -62,7 +62,7 @@ type WorkshopEngine = {
 export const gameState = <T>(page: Page, pick: (s: GameState) => T): Promise<T> =>
   page.evaluate(`(${pick.toString()})(window.__game.getState())`) as Promise<T>;
 
-/** Opens the Studio workshop the way a player does: Build → Objects → Create new, or Market → Create. */
+/** Opens the Studio workshop the way a player does: Build → Objects → Create new → Design it by size, or Market → Create. */
 export const openWorkshop = async (page: Page, from: 'build' | 'market' = 'build'): Promise<void> => {
   if (from === 'market') {
     await page.getByTestId('tool-market').click();
@@ -72,7 +72,9 @@ export const openWorkshop = async (page: Page, from: 'build' | 'market' = 'build
   } else {
     if (!(await page.getByTestId('editor').isVisible())) await page.getByTestId('tool-build').click();
     await page.getByTestId('tool-objects').click();
+    // Create new marks a spot on the island first; from there the workshop designs a piece by size alone.
     await page.getByTestId('asset-create').click();
+    await page.getByTestId('asset-workshop').click();
   }
   await expect(page.getByTestId('workshop')).toBeVisible();
 };

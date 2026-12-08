@@ -6145,3 +6145,7 @@ button {
 @media (min-width: 1100px) {
   .hud > .card.building-summary { bottom: calc(18px + var(--safe-b)); max-height: max(90px, calc(100% - 140px - var(--safe-t) - var(--safe-b))); }
 }
+
+/* The spot picker: the draft is safe, and a quiet way to the workshop for a piece with no spot yet. */
+.studio__safe { color: #3f6f5c; font-weight: 650; }
+.studio__workshop { justify-self: center; margin-top: 4px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; background: none; box-shadow: none; }

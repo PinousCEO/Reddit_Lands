@@ -162,7 +162,7 @@ export const Editor = ({ island }: { island: IslandDTO }) => {
   const selectedDef = selected ? getBuiltinAsset(selected.assetId) : undefined;
   const reloadLabel = t(isDirty(edit) ? 'edit.reloadDraft' : 'edit.reload');
   const createTile = (
-    <button className="ed-asset ed-asset--new" disabled={studioOccupied} onClick={a.openWorkshop} data-testid="asset-create">
+    <button className="ed-asset ed-asset--new" disabled={studioOccupied} onClick={a.startLot} data-testid="asset-create">
       <span className="ed-asset__pic"><span className="ed-plus" aria-hidden /></span>
       <span className="ed-asset__name">{t('edit.createNew')}</span>
       <span className="ed-asset__meta">{t(studioOccupied ? 'edit.studioOccupied' : 'edit.createNewHint')}</span>
