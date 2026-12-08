@@ -741,6 +741,8 @@ test('a skywalk made as a landmark takes paying visitors by itself; the owner ca
   expect(mine[0].capacity).toBeGreaterThan(0);
 
   // The owner opens it and slides entry down to free.
+  // The game's own books must have caught up with the save first: the sheet opens only for a place the game knows.
+  await page.waitForFunction((id) => !!(window as unknown as { __game: { getState: () => { economy: { places: { objectId: string }[] } | null } } }).__game.getState().economy?.places.some(p => p.objectId === id), mine[0].objectId);
   await page.evaluate((id) => (window as unknown as { __game: { getState: () => { openBusiness: (id: string) => void } } }).__game.getState().openBusiness(id), mine[0].objectId);
   await expect(page.getByTestId('biz-mode')).toHaveText('Venue with admission');
   await expect(page.getByTestId('biz-earnings')).toBeVisible();
