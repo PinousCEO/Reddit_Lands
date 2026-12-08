@@ -288,3 +288,15 @@
   font-weight: 600;
   color: var(--ink-soft);
 }
+
+/* The mailbox with nothing in it yet: what it is for and how a conversation starts. */
+.island-mailbox .mk-body { min-height: 0; }
+.island-mailbox [data-testid="parcel-mailbox"] > header { justify-content: flex-end; }
+.island-mailbox [data-testid="parcel-mailbox"] > header h3 { display: none; }
+.island-note-empty { display: grid; justify-items: center; gap: 6px; padding: 18px 12px 26px; text-align: center; }
+.island-note-empty i {
+  width: 54px; height: 54px; margin-bottom: 6px; border-radius: 50%;
+  background: #f1e5cd url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a6a55' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.500' y='6' width='17' height='12' rx='2.200'/%3E%3Cpath d='m4.500 7.500 7.500 6 7.500-6'/%3E%3C/svg%3E") center / 28px no-repeat;
+}
+.island-note-empty p { font-weight: 680; }
+.island-note-empty small { max-width: 320px; font-size: 13px; line-height: 1.4; color: var(--ink-soft); }

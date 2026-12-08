@@ -2,10 +2,11 @@
 export const enWorkshop = {
   'workshop.kicker': 'Studio workshop',
   'workshop.title': 'Make something new',
-  'workshop.lead': 'Pick its size on the mat, describe it, and it is built here. Your island and any unsaved building stay exactly as they are.',
+  'workshop.lead': 'Pick its size on the board, describe it, and it is built here. Your island and any unsaved building stay exactly as they are.',
   'workshop.size': 'Size',
   'workshop.sizeValue': '{w} × {d} tiles',
-  'workshop.sizeHint': 'Drag across the mat, or tap a tile.',
+  'workshop.sizeHint': 'Tap a tile or drag: the plot grows from the top corner to your finger.',
+  'workshop.turntable': 'Turntable',
   'workshop.water': 'Floats on water. Place it where at least half of it is sea.',
   'workshop.land': 'Stands on land.',
   'workshop.close': 'Close the Studio',

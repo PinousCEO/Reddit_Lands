@@ -82,15 +82,21 @@ const sizeOnMat = async (page: Page): Promise<[number, number]> => {
   return [Number(w), Number(d)];
 };
 
-/** Sets the size on the workshop mat: with the arrow keys, or by dragging from its corner like a finger would. */
+/** Sets the size on the workshop's isometric board: with the arrow keys, or by dragging out from its far corner like a finger would. */
 export const setWorkshopSize = async (page: Page, w: number, d: number, how: 'keys' | 'drag' = 'keys'): Promise<void> => {
   const mat = page.getByTestId('workshop-mat');
   if (how === 'drag') {
-    const box = (await mat.boundingBox())!;
-    const cell = (n: number, of: number) => ((n - 0.5) / 12) * of;
-    await page.mouse.move(box.x + cell(1, box.width), box.y + cell(1, box.height));
+    // The board says how it is drawn; a tile's middle on screen follows from the isometric projection.
+    const iso = JSON.parse((await mat.getAttribute('data-iso'))!) as { width: number; height: number; ox: number; top: number; tw: number; th: number };
+    const box = (await mat.locator('svg').boundingBox())!;
+    const tile = (gx: number, gz: number) => ({
+      x: box.x + ((iso.ox + ((gx - gz) * iso.tw) / 2) / iso.width) * box.width,
+      y: box.y + ((iso.top + ((gx + gz) * iso.th) / 2) / iso.height) * box.height,
+    });
+    const from = tile(0.5, 0.5), to = tile(w - 0.5, d - 0.5);
+    await page.mouse.move(from.x, from.y);
     await page.mouse.down();
-    await page.mouse.move(box.x + cell(w, box.width), box.y + cell(d, box.height), { steps: 6 });
+    await page.mouse.move(to.x, to.y, { steps: 6 });
     await page.mouse.up();
   } else {
     await mat.focus();

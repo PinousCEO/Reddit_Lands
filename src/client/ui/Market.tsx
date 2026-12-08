@@ -262,7 +262,7 @@ function MineCard({ asset: a, index }: { asset: AssetDef; index: number }) {
       <div className="market-card__text">
         <h3 title={a.name}>{a.name}</h3>
         <p className="mk-card__by">
-          {made ? t('market.madeByYou') : `u/${a.creatorName ?? ''}`}
+          {made ? t('market.madeByYou') : a.creatorName ? `u/${a.creatorName}` : t('market.islandDesign')}
         </p>
         <p className="mk-card__facts">
           {a.footprint[0]}×{a.footprint[1]} · {listing ? <span className="shelf-price"><i className="coin coin--text" aria-hidden />{num(listing.price)}</span> : made ? t('studio.freeToPlace') : tr('market.buildCost', { n: a.cost })}

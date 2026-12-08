@@ -51,7 +51,10 @@ test('the island board shows what the island is becoming and pays a met request 
   await page.getByTestId('board-collect-build').click();
   await expect(page.getByTestId('board-done-build')).toBeVisible();
   await expect(page.getByTestId('board-collect-build')).toHaveCount(0);
-  await expect.poll(() => coins(page)).toBe(before + reward);
+  // The café opened the moment it stood, so a sale or two may land while the reward is collected: the reward is
+  // paid once, and whatever comes on top is far less than a second reward.
+  await expect.poll(() => coins(page)).toBeGreaterThanOrEqual(before + reward);
+  expect(await coins(page)).toBeLessThan(before + reward * 2);
   await page.waitForTimeout(500);
   await page.screenshot({ path: 'e2e/shots/board-collected.png' });
   await page.getByTestId('board-close').click();

@@ -101,10 +101,12 @@ export const Ledger = () => {
             <div>
               <dt className="ico-label ico--person" title={t('ledger.residents')}>{t('ledger.residents')}</dt>
               <dd data-testid="ledger-population">{eco.population}</dd>
+              <small aria-hidden>{t('ledger.residents')}</small>
             </div>
             <div>
               <dt className="ico-label ico--star" title={t('ledger.visitsToday')}>{t('ledger.visitsToday')}</dt>
               <dd data-testid="ledger-visits">{visitors}</dd>
+              <small aria-hidden>{t('ledger.visitsToday')}</small>
             </div>
             <div>
               <dt className="ico-label ico--shop" title={t('ledger.youToday')}>{t('ledger.youToday')}</dt>
@@ -112,10 +114,12 @@ export const Ledger = () => {
                 <i className="coin" aria-hidden />
                 {signed(myToday)}
               </dd>
+              <small aria-hidden>{t('ledger.youToday')}</small>
             </div>
             <div>
               <dt className="ico-label ico--clock" title={t('ledger.youYesterday')}>{t('ledger.youYesterday')}</dt>
               <dd>{myYesterday === null ? '—' : signed(myYesterday)}</dd>
+              <small aria-hidden>{t('ledger.youYesterday')}</small>
             </div>
           </div>
 

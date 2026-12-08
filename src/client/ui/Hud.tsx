@@ -297,11 +297,19 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
     return () => window.removeEventListener('resize', fit);
   }, []);
 
-  // Escape lets go of the tapped object (a tap on open ground does the same).
+  // Escape closes the sheet on top (mail, market, ledger, requests, a shop's books); with none open it lets go of
+  // the tapped object, as a tap on open ground does. Dialogs above a sheet take the key themselves.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
       const s = useGame.getState();
-      if (e.key === 'Escape' && !bookDialog.current?.open && s.selected && !s.edit && s.marketTab === null && !s.businessFor && !s.ledgerOpen) s.select(null);
+      if (s.workshopOpen) return;
+      if (s.mailboxOpen) s.closeMailbox();
+      else if (s.marketTab !== null) s.closeMarket();
+      else if (s.businessFor) s.closeBusiness();
+      else if (s.ledgerOpen) s.closeLedger();
+      else if (s.boardOpen) s.closeBoard();
+      else if (!bookDialog.current?.open && s.selected && !s.edit) s.select(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

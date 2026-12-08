@@ -6114,3 +6114,34 @@ button {
 
 .island-design-offer { display: grid; gap: 4px; margin-block: 6px; font-size: 13px; }
 .island-design-offer button { pointer-events: auto; }
+
+/* ---- Ledger: each tile says what it counts; on a phone the place name gets the room. ---- */
+.lg-body .bz-stats > div:has(> dt.ico-label) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: 'ico num' 'ico cap';
+  column-gap: 9px;
+  align-items: center;
+}
+.lg-body .bz-stats dt.ico-label { grid-area: ico; }
+.lg-body .bz-stats dd { grid-area: num; line-height: 1.05; }
+.lg-body .bz-stats small {
+  grid-area: cap;
+  font-size: 11px;
+  font-weight: 620;
+  line-height: 1.2;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 460px) {
+  .lg-row { grid-template-columns: 40px minmax(0, 1fr) auto 78px; gap: 8px 10px; }
+  .lg-row__name strong { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .lg-new { display: inline-block; margin-left: 5px; white-space: nowrap; }
+}
+
+/* A building card on a wide screen runs down beside the dock instead of stopping short above it. */
+@media (min-width: 1100px) {
+  .hud > .card.building-summary { bottom: calc(18px + var(--safe-b)); max-height: max(90px, calc(100% - 140px - var(--safe-t) - var(--safe-b))); }
+}

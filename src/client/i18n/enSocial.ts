@@ -1,6 +1,7 @@
 export const enSocial = {
   'social.inbox': 'Mailbox',
   'social.emptyInbox': 'Your conversations about island properties appear here.',
+  'social.emptyHint': 'Tap a neighbor’s shop or plot and choose Mail to write to its owner.',
   'social.openInbox': 'Back to mailbox',
   'social.unread': 'Unread',
   'social.unreadCount': '{n} unread conversations',

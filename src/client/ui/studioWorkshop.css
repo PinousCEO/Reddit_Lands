@@ -60,97 +60,74 @@
   display: grid;
   grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.2fr) minmax(220px, 0.9fr);
   gap: 22px;
-  align-items: start;
+  /* The three columns run the same height, so the turntable lines up with the board and the order. */
+  align-items: stretch;
 }
 /* The idea chips scroll sideways inside their column instead of widening it under the turntable. */
 .ws-body > * { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 
-/* The cutting mat. */
-.ws-bench { display: grid; gap: 10px; }
-.ws-size { display: flex; justify-content: space-between; align-items: baseline; }
+/* The size board. */
+.ws-bench { display: grid; gap: 10px; align-content: start; }
+.ws-size { display: flex; justify-content: space-between; align-items: baseline; min-height: 22px; }
 .ws-size span { font: 800 11px/1 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft); }
 .ws-size b { font: 700 22px/1 var(--display); font-variant-numeric: tabular-nums; }
+/* The board: a small piece of island seen from the game's own angle. The plot rises out of it at the chosen size. */
 .ws-mat {
-  --cell: calc(100% / var(--n));
   position: relative;
-  aspect-ratio: 1;
-  border-radius: 12px;
-  background:
-    linear-gradient(90deg, rgba(57, 92, 74, 0.16) 1px, transparent 1px) 0 0 / var(--cell) var(--cell),
-    linear-gradient(rgba(57, 92, 74, 0.16) 1px, transparent 1px) 0 0 / var(--cell) var(--cell),
-    linear-gradient(135deg, #3f6f5c, #355f50);
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.25), 0 3px 0 #2a4b3f, 0 14px 24px -14px rgba(20, 40, 34, 0.8);
+  display: grid;
+  place-items: center;
+  padding: 8px 6px 10px;
+  border-radius: 18px;
+  background: radial-gradient(ellipse 75% 45% at 50% 62%, rgba(120, 84, 50, 0.16), transparent 72%), #fffaf0;
+  box-shadow: inset 0 0 0 1px rgba(74, 52, 36, 0.12);
   cursor: crosshair;
   touch-action: none;
   outline: none;
-  overflow: hidden;
 }
-.ws-mat:focus-visible { box-shadow: 0 0 0 3px #efbd57, inset 0 2px 8px rgba(0, 0, 0, 0.25); }
-.ws-mat__cut {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: calc(var(--w) * 100% / var(--n));
-  height: calc(var(--d) * 100% / var(--n));
-  border-radius: 4px;
-  background:
-    linear-gradient(90deg, rgba(255, 255, 255, 0.28) 1px, transparent 1px) 0 0 / calc(100% / var(--w)) calc(100% / var(--d)),
-    linear-gradient(rgba(255, 255, 255, 0.28) 1px, transparent 1px) 0 0 / calc(100% / var(--w)) calc(100% / var(--d)),
-    linear-gradient(160deg, #a5d98a, #79b96d);
-  box-shadow: 0 0 0 2px #fff6dd, 0 0 22px 4px rgba(255, 238, 180, 0.55);
-  transition: width 160ms cubic-bezier(0.2, 1.4, 0.4, 1), height 160ms cubic-bezier(0.2, 1.4, 0.4, 1);
-}
-.ws-mat--water .ws-mat__cut {
-  background:
-    linear-gradient(90deg, rgba(255, 255, 255, 0.3) 1px, transparent 1px) 0 0 / calc(100% / var(--w)) calc(100% / var(--d)),
-    linear-gradient(rgba(255, 255, 255, 0.3) 1px, transparent 1px) 0 0 / calc(100% / var(--w)) calc(100% / var(--d)),
-    linear-gradient(160deg, #8fd6dd, #4ea2b8);
-}
-.ws-mat__cut::after {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  border-radius: 5px;
-  border: 2px dashed rgba(255, 246, 221, 0.9);
-  animation: ws-ants 1.2s linear infinite;
-  -webkit-mask: linear-gradient(#000 0 0);
-}
-@keyframes ws-ants { to { transform: rotate(0.0001deg); border-color: rgba(255, 220, 140, 0.95); } }
-.ws-mat__label {
-  position: absolute;
-  /* Small cuts would hide the label behind the mat's edge: it then sits just past the cut. */
-  left: max(calc(var(--w) * 100% / var(--n)), 58px);
-  top: max(calc(var(--d) * 100% / var(--n)), 32px);
-  transform: translate(-100%, -100%) translate(-6px, -6px);
-  padding: 4px 9px;
-  border-radius: 8px;
-  font: 800 15px/1 var(--display);
-  color: #294c43;
-  background: #fff6dd;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-  white-space: nowrap;
-  pointer-events: none;
-  transition: left 160ms cubic-bezier(0.2, 1.4, 0.4, 1), top 160ms cubic-bezier(0.2, 1.4, 0.4, 1);
-}
+.ws-mat:focus-visible { box-shadow: 0 0 0 3px #efbd57, inset 0 0 0 1px rgba(74, 52, 36, 0.12); }
+.ws-mat svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ws-iso__ground { fill: #93c97c; }
+.ws-iso__side--left { fill: #a7814f; }
+.ws-iso__side--right { fill: #8a6740; }
+.ws-iso__grid line { stroke: rgba(44, 86, 52, 0.28); stroke-width: 0.8; }
+.ws-iso__shadow { fill: rgba(30, 60, 36, 0.28); }
+.ws-iso__top { fill: #ffe6a0; }
+.ws-iso__face--left { fill: #e9b65c; }
+.ws-iso__face--right { fill: #cf9440; }
+.ws-iso__tile { stroke: rgba(150, 104, 36, 0.42); stroke-width: 0.8; }
+.ws-iso__edge { fill: none; stroke: #fff8e2; stroke-width: 1.6; stroke-linejoin: round; filter: drop-shadow(0 0 4px rgba(255, 214, 120, 0.85)); }
+.ws-iso__label rect { fill: #294c43; }
+.ws-iso__label text { fill: #fff6dd; font: 800 12px/1 var(--display); font-variant-numeric: tabular-nums; }
+.ws-mat--water .ws-iso__ground { fill: #6fb9cc; }
+.ws-mat--water .ws-iso__side--left { fill: #3f8aa0; }
+.ws-mat--water .ws-iso__side--right { fill: #2f7287; }
+.ws-mat--water .ws-iso__grid line { stroke: rgba(255, 255, 255, 0.32); }
+.ws-mat--water .ws-iso__top { fill: #d8f3f4; }
+.ws-mat--water .ws-iso__face--left { fill: #9fd3da; }
+.ws-mat--water .ws-iso__face--right { fill: #7dbcc7; }
+.ws-mat--water .ws-iso__tile { stroke: rgba(47, 114, 135, 0.4); }
+.ws-iso__ghost { fill: rgba(255, 246, 221, 0.22); stroke: #2f6b4f; stroke-width: 1.4; stroke-dasharray: 4 3; pointer-events: none; }
 .ws-hint { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-soft); }
 
 /* The order. */
-.ws-order { display: grid; gap: 10px; }
+.ws-order { display: grid; gap: 10px; align-content: start; }
 .ws-order .studio__judge { margin: 0; }
 
 /* The turntable. */
-.ws-turn { display: grid; gap: 12px; }
+.ws-turn { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
+/* The same line height as the size above the board, so both panels start level. */
+.ws-turn__head::after { content: "\a0"; font: 700 22px/1 var(--display); }
 .ws-stage {
   position: relative;
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 6px;
-  min-height: 280px;
+  gap: 8px;
+  min-height: 260px;
   padding: 18px 14px;
   border-radius: 18px;
   text-align: center;
-  background: radial-gradient(ellipse 70% 40% at 50% 78%, rgba(120, 84, 50, 0.22), transparent 70%), #fffaf0;
+  background: radial-gradient(ellipse 65% 50% at 50% 45%, #fffdf7, transparent 75%), #fbf3e2;
   box-shadow: inset 0 0 0 1px rgba(74, 52, 36, 0.12);
   overflow: hidden;
 }
@@ -235,13 +212,13 @@
   .ws-head h2 { margin: 2px 0 0; font-size: 20px; }
   .ws-close { width: 38px; height: 38px; }
   .ws-body { grid-template-columns: 132px minmax(0, 1fr) minmax(170px, 0.8fr); gap: 12px; }
-  .ws-bench { gap: 6px; }
-  .ws-size b { font-size: 16px; }
+  .ws-bench, .ws-turn { gap: 6px; }
+  .ws-size b, .ws-turn__head::after { font-size: 16px; }
   .ws-mat { width: 132px; justify-self: start; }
   .ws-order { gap: 6px; }
   .ws-order .studio__paper textarea { height: 48px; }
   .ws-order .studio__go { height: 44px; }
-  .ws-stage { min-height: 0; padding: 8px; gap: 3px; }
+  .ws-stage { min-height: 0; padding: 8px; gap: 8px; }
   .ws-stage__disc { width: 100px; height: 30px; }
   .ws-stage__model :is(img, canvas) { width: 96px !important; height: 96px !important; }
   .ws-stage--ready h3 { font-size: 17px; }
@@ -368,7 +345,7 @@
 @keyframes ws-note { from { opacity: 0; transform: translateY(10px) scale(0.92); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ws-veil, .ws-room, .ws-chip, .ws-stage__disc--spin, .ws-stage__model, .ws-stage__burst, .ws-mat__cut::after { animation: none !important; }
+  .ws-veil, .ws-room, .ws-chip, .ws-stage__disc--spin, .ws-stage__model, .ws-stage__burst { animation: none !important; }
 }
 
 /* The privacy policy and terms: a quiet line under what sends text to OpenAI, and at the end of the welcome guide. */

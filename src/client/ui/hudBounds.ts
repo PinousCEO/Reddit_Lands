@@ -1,6 +1,6 @@
 // The ring of buttons around a selected building, the game medallions and the Studio notice are controls too:
-// a roof label must never sit on top of them.
-const controls = '.tag,.purse,.moods,.clock__menu,.stats,.books,.dock,.guide,.guide-pill,.card,.daily,.income,.saved,.cinema-exit,.craft-site__pin,.act__btn,.event,.ws-chip';
+// a roof label must never sit on top of them. The spotlight caption counts too: no bubble may cover the name it gives.
+const controls = '.tag,.purse,.moods,.clock__menu,.stats,.books,.dock,.guide,.guide-pill,.card,.daily,.income,.saved,.cinema-exit,.craft-site__pin,.act__btn,.event,.ws-chip,.crown-spot';
 
 /** Bounds of the HUD elements that should never cover an island label. */
 export function watchHudBounds(hud: HTMLElement, includeRoofLabels = false) {

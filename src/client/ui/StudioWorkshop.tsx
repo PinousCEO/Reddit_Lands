@@ -1,5 +1,5 @@
 import { PolicyLinks } from './PolicyLinks';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { StudioJobDTO } from '../../shared/api/contracts';
 import { MARKET_RULES } from '../../shared/assets/custom';
 import { marineSubject } from '../../shared/assets/marine';
@@ -61,17 +61,40 @@ export function placeFromWorkshop(job: StudioJobDTO, viewer: string | null): boo
   return true;
 }
 
-/** The cutting mat: the size of the piece is the rectangle from its corner to the tile under the finger. */
+/**
+ * The size of the piece, picked on a little isometric board seen the way the island is: drag from the far corner
+ * (or tap a tile) and the plot rises from the grass, tile lines and all.
+ */
+const ISO = (() => {
+  const n = MAX_LOT, tw = 20, th = 10, top = 44, slab = 12, board = 7;
+  const width = n * tw, height = top + n * th + board + 4, ox = width / 2;
+  /** Screen point of a ground corner (gx along the right edge, gz along the left), lifted by `up`. */
+  const at = (gx: number, gz: number, up = 0): [number, number] => [ox + (gx - gz) * tw / 2, top + (gx + gz) * th / 2 - up];
+  const poly = (points: [number, number][]) => points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  return { n, tw, th, top, slab, board, width, height, ox, at, poly };
+})();
+
 function SizeMat({ size, water, onSize }: { size: [number, number]; water: boolean; onSize: (size: [number, number]) => void }) {
   const mat = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const cellAt = (e: ReactPointerEvent): [number, number] | null => {
-    const box = mat.current?.getBoundingClientRect();
+    const box = mat.current?.querySelector('svg')?.getBoundingClientRect();
     if (!box) return null;
-    const w = Math.min(MAX_LOT, Math.max(1, Math.ceil(((e.clientX - box.left) / box.width) * MAX_LOT)));
-    const d = Math.min(MAX_LOT, Math.max(1, Math.ceil(((e.clientY - box.top) / box.height) * MAX_LOT)));
-    return [w, d];
+    // Back from the screen to the board: the inverse of the isometric projection.
+    const x = ((e.clientX - box.left) / box.width) * ISO.width - ISO.ox;
+    const y = ((e.clientY - box.top) / box.height) * ISO.height - ISO.top;
+    const gx = (x / (ISO.tw / 2) + y / (ISO.th / 2)) / 2, gz = (y / (ISO.th / 2) - x / (ISO.tw / 2)) / 2;
+    return [Math.min(MAX_LOT, Math.max(1, Math.ceil(gx))), Math.min(MAX_LOT, Math.max(1, Math.ceil(gz)))];
   };
+  // Under a mouse, the size a click would pick shows as a dashed outline on the grass.
+  const [hover, setHover] = useState<[number, number] | null>(null);
+  const [w, d] = size;
+  const { at, poly, n, slab, board } = ISO;
+  const labelAt = at(w / 2, d / 2, slab + 16);
+  const ghost = hover && (hover[0] !== w || hover[1] !== d) ? hover : null;
+  // A smaller size is marked on the plot's top; a larger one on the grass around it.
+  const shrink = !!ghost && ghost[0] <= w && ghost[1] <= d;
+  const ghostAt = (up: number) => ghost && <polygon className="ws-iso__ghost" points={poly([at(0, 0, up), at(ghost[0], 0, up), at(ghost[0], ghost[1], up), at(0, ghost[1], up)])} />;
   return (
     <div
       ref={mat}
@@ -82,7 +105,7 @@ function SizeMat({ size, water, onSize }: { size: [number, number]; water: boole
       aria-valuetext={t('workshop.sizeValue', { w: size[0], d: size[1] })}
       aria-valuenow={size[0] * size[1]}
       data-testid="workshop-mat"
-      style={{ '--w': size[0], '--d': size[1], '--n': MAX_LOT } as CSSProperties}
+      data-iso={JSON.stringify({ width: ISO.width, height: ISO.height, ox: ISO.ox, top: ISO.top, tw: ISO.tw, th: ISO.th })}
       onPointerDown={(e) => {
         const cell = cellAt(e);
         if (!cell) return;
@@ -91,12 +114,16 @@ function SizeMat({ size, water, onSize }: { size: [number, number]; water: boole
         onSize(cell);
       }}
       onPointerMove={(e) => {
-        if (!dragging.current) return;
         const cell = cellAt(e);
+        if (!dragging.current) {
+          if (e.pointerType === 'mouse') setHover(cell);
+          return;
+        }
         if (cell && (cell[0] !== size[0] || cell[1] !== size[1])) onSize(cell);
       }}
       onPointerUp={() => { dragging.current = false; }}
       onPointerCancel={() => { dragging.current = false; }}
+      onPointerLeave={() => setHover(null)}
       onKeyDown={(e) => {
         const step: Record<string, [number, number]> = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
         const s = step[e.key];
@@ -105,8 +132,33 @@ function SizeMat({ size, water, onSize }: { size: [number, number]; water: boole
         onSize([Math.min(MAX_LOT, Math.max(1, size[0] + s[0])), Math.min(MAX_LOT, Math.max(1, size[1] + s[1]))]);
       }}
     >
-      <span className="ws-mat__cut" aria-hidden />
-      <span className="ws-mat__label" aria-hidden>{size[0]} × {size[1]}</span>
+      <svg viewBox={`0 0 ${ISO.width} ${ISO.height}`} aria-hidden="true">
+        {/* The board: grass (or sea) on top, soil down its two near sides. */}
+        <polygon className="ws-iso__side ws-iso__side--left" points={poly([at(0, n), at(n, n), at(n, n, -board), at(0, n, -board)])} />
+        <polygon className="ws-iso__side ws-iso__side--right" points={poly([at(n, 0), at(n, n), at(n, n, -board), at(n, 0, -board)])} />
+        <polygon className="ws-iso__ground" points={poly([at(0, 0), at(n, 0), at(n, n), at(0, n)])} />
+        {Array.from({ length: n - 1 }, (_, i) => i + 1).map(i => <g key={i} className="ws-iso__grid">
+          <line x1={at(i, 0)[0]} y1={at(i, 0)[1]} x2={at(i, n)[0]} y2={at(i, n)[1]} />
+          <line x1={at(0, i)[0]} y1={at(0, i)[1]} x2={at(n, i)[0]} y2={at(n, i)[1]} />
+        </g>)}
+        {/* What a click there would make, outlined. */}
+        {!shrink && ghostAt(0)}
+        {/* The plot: it rises out of the board at the chosen size. */}
+        <g className="ws-iso__plot">
+          <polygon className="ws-iso__shadow" points={poly([at(0, 0), at(w, 0), at(w + 0.35, d + 0.35), at(0, d)])} />
+          <polygon className="ws-iso__face ws-iso__face--left" points={poly([at(0, d, slab), at(w, d, slab), at(w, d), at(0, d)])} />
+          <polygon className="ws-iso__face ws-iso__face--right" points={poly([at(w, 0, slab), at(w, d, slab), at(w, d), at(w, 0)])} />
+          <polygon className="ws-iso__top" points={poly([at(0, 0, slab), at(w, 0, slab), at(w, d, slab), at(0, d, slab)])} />
+          {Array.from({ length: w - 1 }, (_, i) => i + 1).map(i => <line key={'x' + i} className="ws-iso__tile" x1={at(i, 0, slab)[0]} y1={at(i, 0, slab)[1]} x2={at(i, d, slab)[0]} y2={at(i, d, slab)[1]} />)}
+          {Array.from({ length: d - 1 }, (_, i) => i + 1).map(i => <line key={'z' + i} className="ws-iso__tile" x1={at(0, i, slab)[0]} y1={at(0, i, slab)[1]} x2={at(w, i, slab)[0]} y2={at(w, i, slab)[1]} />)}
+          <polygon className="ws-iso__edge" points={poly([at(0, 0, slab), at(w, 0, slab), at(w, d, slab), at(0, d, slab)])} />
+        </g>
+        {shrink && ghostAt(slab)}
+        <g className="ws-iso__label" transform={`translate(${labelAt[0].toFixed(1)} ${Math.max(14, labelAt[1]).toFixed(1)})`}>
+          <rect x={-22} y={-11} width={44} height={20} rx={6} />
+          <text x={0} y={4} textAnchor="middle">{w} × {d}</text>
+        </g>
+      </svg>
     </div>
   );
 }
@@ -293,6 +345,7 @@ export function StudioWorkshop() {
           </div>
 
           <div className="ws-turn" ref={turn}>
+            <div className="ws-size ws-turn__head"><span>{t('workshop.turntable')}</span></div>
             <Turntable job={bench} viewer={viewer} />
             {(queue.length > 0 || ready.length > 0) && (
               <ol className="ws-line" aria-label={t('workshop.waiting')}>

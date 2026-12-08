@@ -17,7 +17,7 @@
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 .crown-spot__kicker {
-  display: inline-flex; align-items: center; gap: 7px; margin: 0 0 6px;
+  display: flex; justify-content: center; align-items: center; gap: 7px; margin: 0 0 8px;
   font: 800 .78rem/1 var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--spot, #ffd76a);
 }
 .crown-spot__kicker svg { width: 18px; height: 18px; filter: drop-shadow(0 0 6px var(--spot, #ffc94d)); }

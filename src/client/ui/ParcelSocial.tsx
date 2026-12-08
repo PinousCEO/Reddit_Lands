@@ -208,7 +208,7 @@ function Inbox({ viewerId, onRead }: { viewerId: string; onRead?: Props['onRead'
       <button onClick={() => setSelected(thread.id)}><span><strong>u/{thread.peerName}</strong>
         {thread.unread && <b className="island-note-unread">{t('social.unread')}</b>}
         <small>{thread.location}</small></span><span className="island-note-preview">{thread.lastText}</span></button>
-    </li>)}</ul> : <p>{t('social.emptyInbox')}</p>) : !error && <p role="status">{t('social.loading')}</p>}
+    </li>)}</ul> : <div className="island-note-empty"><i aria-hidden /><p>{t('social.emptyInbox')}</p><small>{t('social.emptyHint')}</small></div>) : !error && <p role="status">{t('social.loading')}</p>}
   </section>;
 }
 

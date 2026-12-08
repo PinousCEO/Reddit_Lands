@@ -28,7 +28,7 @@ const Parcel = ({ parcel, busy, trade }: {
         <h3>{t('parcel.size', { w: claim.w, d: claim.d })}</h3>
         <button onClick={locate}>{t('parcel.locate', { x: claim.x0, y: claim.y0 })}</button>
       </header>
-      <p>{mine ? t('land.tag.mine') : `u/${claim.ownerName}`} · {t('parcel.improvements', { n: parcel.includedObjects })}</p>
+      <p>{mine ? t('land.tag.mine') : `u/${claim.ownerName}`} · {parcel.includedObjects > 0 ? t('parcel.improvements', { n: parcel.includedObjects }) : t('parcel.bare')}</p>
       <dl>
         <div><dt>{t('parcel.appraisal')}</dt><dd><i className="coin" aria-hidden /> {num(appraisal)}</dd></div>
         {claim.askingPrice !== undefined && (
