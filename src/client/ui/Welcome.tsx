@@ -1,3 +1,4 @@
+import { PolicyLinks } from './PolicyLinks';
 import { useEffect, useRef, useState } from 'react';
 import { FREE_TILES } from '../../shared/world/land';
 import cafe from '../art/stall-cafe.webp';
@@ -68,6 +69,7 @@ export function Welcome() {
       <div className="field-guide__body">
         <h2 id="field-guide-step" ref={headingRef} tabIndex={-1} aria-describedby="field-guide-progress field-guide-description">{t(step.title)}</h2>
         <p id="field-guide-description">{t(step.body, { n: FREE_TILES })}</p>
+        {last && <PolicyLinks />}
       </div>
       <footer className="field-guide__footer">
         <span id="field-guide-progress">{t('welcome.progress', { n: index + 1, total: steps.length })}</span>

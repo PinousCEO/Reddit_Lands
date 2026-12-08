@@ -24,6 +24,14 @@ export const platformReady: Promise<void> = import('@devvit/web/client')
 
 export const isReddit = (): boolean => client !== null;
 
+/** Opens a page outside the game: through Reddit inside a post, a new tab elsewhere. */
+export const openLink = (url: string): void => {
+  if (client) {
+    try { client.navigateTo(url); return; } catch { /* fall through to a tab */ }
+  }
+  window.open(url, '_blank', 'noopener');
+};
+
 /** Opens the full game. Must be called directly from a click handler. */
 export const enterGame = (event: MouseEvent, islandId?: string, objectId?: string): void => {
   const params = new URLSearchParams(window.location.search);

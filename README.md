@@ -86,6 +86,13 @@ You can build a shop, meet its customers and collect earnings with Coins. Studio
 - Island names and bulletins are plain text. The bulletin escapes Markdown in names and never writes `u/` mentions.
 - Moderator menu items: **Discover a new island**, **Rename this island**, **Update island bulletin**, **Run game checks**.
 
+## Privacy and terms
+
+- [Privacy Policy](PRIVACY.md): what the game stores, what it sends to OpenAI (only the text you type for a Studio design or a shop, and pictures of the finished model, never your username) and how to have your data deleted.
+- [Terms and Conditions](TERMS.md): Coins and Studio Gold, purchases, what you write, AI-made designs.
+
+Both are linked in the game under the Studio order button and at the end of the welcome guide.
+
 ## Fetch Domains
 
 - `api.openai.com` receives design briefs, business descriptions and renders used for design review. The server also checks model availability on upgrade. The player’s typed text is part of the request to OpenAI. The standalone game can run with its built-in test interpreter.

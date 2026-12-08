@@ -370,3 +370,8 @@
 @media (prefers-reduced-motion: reduce) {
   .ws-veil, .ws-room, .ws-chip, .ws-stage__disc--spin, .ws-stage__model, .ws-stage__burst, .ws-mat__cut::after { animation: none !important; }
 }
+
+/* The privacy policy and terms: a quiet line under what sends text to OpenAI, and at the end of the welcome guide. */
+.policy-links { margin: 8px 0 0; font: 500 11.5px/1.4 var(--body); color: var(--ink-soft, #6b5c4c); }
+.policy-links a { color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.policy-links a:hover { color: var(--ink, #2c2418); }

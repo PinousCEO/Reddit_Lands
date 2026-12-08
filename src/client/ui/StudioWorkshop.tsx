@@ -1,3 +1,4 @@
+import { PolicyLinks } from './PolicyLinks';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { StudioJobDTO } from '../../shared/api/contracts';
 import { MARKET_RULES } from '../../shared/assets/custom';
@@ -288,6 +289,7 @@ export function StudioWorkshop() {
               {!enough && <b>{t('market.error.gold')}</b>}
             </p>
             <GoldShop />
+            <PolicyLinks lead={t('policy.studio')} />
           </div>
 
           <div className="ws-turn" ref={turn}>
