@@ -10,6 +10,8 @@ export const BuildingSale = ({ object, ownerId, editing, setEditing }: {
   const me = useGame(s => s.viewer?.userId ?? null);
   const balance = useGame(s => s.wallet?.balance ?? 0);
   const busy = useGame(s => s.buildingTradeBusy);
+  // Where the island has comments to post to (not the standalone game), a new listing is announced there.
+  const announces = useGame(s => !!s.note && !s.note.mock);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const mine = me === ownerId;
@@ -48,7 +50,7 @@ export const BuildingSale = ({ object, ownerId, editing, setEditing }: {
           <label>{t('sale.askingPrice')}
             <input type="number" inputMode="numeric" min="1" step="1" required autoFocus value={draft} onChange={event => setDraft(event.target.value)} data-testid="building-sale-price" />
           </label>
-          <p>{t('sale.buildingOnly')}</p>
+          <p>{t('sale.buildingOnly')}{announces && <> {t('share.listing')}</>}</p>
           <div className="building-sale__buttons">
             <button type="submit" className="building-sale__buy" disabled={busy || !Number.isSafeInteger(price) || price <= 0} data-testid="building-sale-list">{t('sale.list')}</button>
             <button type="button" className="building-sale__secondary" disabled={busy} onClick={() => { setEditing(false); setError(null); }}>{t('report.cancel')}</button>

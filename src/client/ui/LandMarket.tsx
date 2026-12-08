@@ -69,6 +69,7 @@ export const LandMarket = () => {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const busy = useGame(s => s.marketBusy);
+  const announces = useGame(s => !!s.note && !s.note.mock);
   const latest = useRef(0);
   const refresh = useCallback(async () => {
     const request = ++latest.current;
@@ -114,7 +115,7 @@ export const LandMarket = () => {
   return (
     <section aria-label={t('market.tab.land')}>
       <div className="parcel-tools">
-        <p>{t('parcel.terms')}</p>
+        <p>{t('parcel.terms')}{announces && <> {t('share.listing')}</>}</p>
         <button disabled={busy} onClick={() => { setError(''); void refresh(); }}>{t('parcel.refresh')}</button>
       </div>
       {error && <p className="mk-error" role="alert">{error}</p>}

@@ -59,6 +59,7 @@ The same spotlight answers other questions about the island:
 - **Neighbors shape your trade.** A landmark can draw residents to nearby shops. A fishery can ship through another player's harbor, and the harbor owner earns a share when the fish sell.
 - **Players trade with each other**: designs in the market (the creator earns on every copy), plots of land, and whole buildings.
 - **Guestbooks and mail.** Sign the guestbook of any plot or shop, or write to its owner privately.
+- **Listings are announced in the comments.** When a player puts a plot or a building up for sale, the app posts one line under the island bulletin: who is selling, what, for how much and where on the map. Each property is announced at most once a day.
 - **Share your day in the comments.** Once you run a place, the **Ledger** and the request board offer **Share in comments**. The app posts your day so far (places open, visitors, Coins after costs, your rank, requests met, your streak) as a reply under the island bulletin, written from the island’s books. You type nothing, and each player can share once an island day. **View comment** opens it.
 - **Realtime.** Changes made by other players arrive as they happen.
 

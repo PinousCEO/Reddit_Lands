@@ -81,6 +81,36 @@ export const dayNoteText = (f: DayNoteFacts): string => [
   ...dayNoteLines(f).map(line => `- ${line}`),
 ].join('\n');
 
+/**
+ * A plot or a building put up for sale, announced once a real day per property: taking it off the market and
+ * listing it again the same day says nothing new.
+ */
+export const landSaleText = (seller: string, island: string, plot: { w: number; d: number; x0: number; y0: number }, price: number): string => [
+  `**${plain(seller)}** is selling a ${plot.w} × ${plot.d} plot on ${plain(island)} for **${Math.round(price).toLocaleString('en-US')} Coins** · map (${plot.x0}, ${plot.y0})`,
+  '',
+  '*Open the post, then Market → Land, to see it and buy it.*',
+].join('\n');
+/** `building` is null for a design covered up by moderation: such a design is not named in public. */
+export const buildingSaleText = (seller: string, island: string, building: string | null, price: number): string => [
+  `**${plain(seller)}** is selling ${building ? plain(building) : 'a building'} on ${plain(island)} for **${Math.round(price).toLocaleString('en-US')} Coins**`,
+  '',
+  '*Open the post and tap the building to see it and buy it.*',
+].join('\n');
+
+/** Posts a sale notice unless this property was already announced today. Never throws: a listing must not fail over its notice. */
+export const announceSale = async (kv: KeyValueStore, crier: DayCrier, postId: string, property: string, text: string, now: number): Promise<boolean> => {
+  try {
+    const key = `salenote:${postId}:${property}`, today = String(Math.floor(now / 86_400_000));
+    if (await kv.get(key) === today) return false;
+    await kv.set(key, today);
+    await crier.post(postId, text);
+    return true;
+  } catch (error) {
+    console.error('sale notice failed', error);
+    return false;
+  }
+};
+
 const noteKey = (postId: string, userId: string): string => `daynote:${postId}:${userId}`;
 export const dayNoteLock = (postId: string, userId: string): string => `daynote:${postId}:${userId}`;
 

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { IslandDTO, ApiError, GoldDTO, BoardClaimRequest, BoardClaimResponse, DayNoteResponse, TipsCollectResponse, GradeResponse, BusinessResponse, BuyResponse, EconomyResponse, CreateAssetResponse, FitAssetResponse, InitResponse, ListAssetResponse, ReportResponse, LoanResponse, MarketResponse, SaveIslandResponse } from '../shared/api/contracts';
 import { mockInterpreter, type Interpreter } from '../shared/validation/business';
 import { recordDailyVisit, streakOf } from './services/dailyService';
-import { createMockCrier, dayNoteFacts, dayNoteFor, dayNoteLines, dayNoteLock, dayNoteText, saveDayNote, type DayCrier } from './services/dayNote';
+import { announceSale, buildingSaleText, landSaleText, createMockCrier, dayNoteFacts, dayNoteFor, dayNoteLines, dayNoteLock, dayNoteText, saveDayNote, type DayCrier } from './services/dayNote';
 import { applyPlan, businessRecordKey, changeFacility, getBusiness, openingDescription, setOfferPrice, validateBusiness, type BusinessResult, buyStock, changeStaff, upgradeBusiness } from './services/businessService';
 import type { PlacedObject } from '../shared/world/islandGenerator';
 import { regularsFor } from '../shared/economy/residentProfile';
@@ -372,10 +372,28 @@ export const createApi = (deps: AppDeps): Hono => {
     });
   };
   tradeRoute('/land/values', (post, player) => landValueMap(deps.kv, post, player, now));
-  for (const action of ['quote', 'buy', 'list', 'unlist', 'purchase'] as const)
+  for (const action of ['quote', 'buy', 'unlist', 'purchase'] as const)
     tradeRoute(`/land/${action}`, (post, player, body) => landAction(deps.kv, post, player, action, body, now));
-  for (const action of ['list', 'unlist', 'purchase'] as const)
+  for (const action of ['unlist', 'purchase'] as const)
     tradeRoute(`/building/${action}`, (post, player, body) => buildingAction(deps.kv, post, player, action, body, now));
+  // A new listing is told to the island: one line in the post's comments, written from what was just saved.
+  tradeRoute('/land/list', async (post, player, body) => {
+    const listed = await landAction(deps.kv, post, player, 'list', body, now);
+    const island = 'island' in listed ? listed.island : null;
+    const plot = island?.claims?.find(c => c.id === body.claimId);
+    if (island && plot?.askingPrice !== undefined) await announceSale(deps.kv, crier, post, 'plot:' + plot.id, landSaleText(player.name, island.name, plot, plot.askingPrice), now());
+    return listed;
+  });
+  tradeRoute('/building/list', async (post, player, body) => {
+    const listed = await buildingAction(deps.kv, post, player, 'list', body, now);
+    const object = listed.island.objects.find(o => o.id === body.objectId);
+    if (object?.sale) {
+      const covered = (await hiddenAmong(deps.kv, [object.assetId], null)).size > 0;
+      const name = covered ? null : getBuiltinAsset(object.assetId)?.name ?? null;
+      await announceSale(deps.kv, crier, post, 'building:' + object.id, buildingSaleText(player.name, listed.island.name, name, object.sale.price), now());
+    }
+    return listed;
+  });
 
   /** The viewer's Gold, read again after a purchase is delivered. */
   api.get('/gold', async (c) => {

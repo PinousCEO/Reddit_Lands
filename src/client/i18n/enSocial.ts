@@ -1,4 +1,5 @@
 export const enSocial = {
+  'share.listing': 'A new listing is announced in this post’s comments, once a day.',
   'share.title': 'Share your day',
   'share.lead': 'Posts today’s numbers in this post’s comments, under the island bulletin. Once a day.',
   'share.go': 'Share in comments',
