@@ -4,7 +4,7 @@
 
 Each Lands post holds one shared 3D island. You might put a shop beside a busy square while a neighbor builds a quieter street around a landmark. The residents have names, preferences and a memory of where they have been. Tap a regular to follow them through town. Their next stop might be the place that just opened next door.
 
-[Reddit app listing](https://developers.reddit.com/apps/lands-game) · [Test community](https://www.reddit.com/r/lands_game_dev/) · [Island post in the test community](https://www.reddit.com/r/lands_game_dev/comments/1y7h3ai/)
+[Reddit app listing](https://developers.reddit.com/apps/lands-game) · [Test community](https://www.reddit.com/r/lands_game_dev/) · [Island post in the test community](https://www.reddit.com/r/lands_game_dev/comments/1yfxftz/)
 
 ## Your first visit
 

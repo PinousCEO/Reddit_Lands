@@ -15,5 +15,6 @@ const ascii = { build: { rollupOptions: { output: { charset: 'ascii' as const } 
 export default defineConfig({
   plugins: [react(), devvit({ client: ascii, server: ascii })],
   // An explicit private test build can exercise a real provider job once per receipt.
-  define: { __LANDS_STUDIO_CHECK__: JSON.stringify(process.env.LANDS_STUDIO_CHECK ?? '') },
+  // LANDS_FRESH_ISLAND="<token>|<name>" makes one upload start the private test community over on a new island post.
+  define: { __LANDS_STUDIO_CHECK__: JSON.stringify(process.env.LANDS_STUDIO_CHECK ?? ''), __LANDS_FRESH_ISLAND__: JSON.stringify(process.env.LANDS_FRESH_ISLAND ?? '') },
 });

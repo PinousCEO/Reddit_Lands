@@ -27,6 +27,7 @@ import { createStudioJobs } from './services/studioJobs';
 import { checkStudioReviewControl, inspectStudioDeliveries, reportStudioCheck, startStudioCheck, studioCheckKey } from './services/studioReleaseCheck';
 
 declare const __LANDS_STUDIO_CHECK__: string;
+declare const __LANDS_FRESH_ISLAND__: string;
 
 /** Devvit entry point: wires the platform-independent API to Reddit. */
 
@@ -380,8 +381,32 @@ const runChecks = async (why: string): Promise<{ ok: boolean; summary: string }>
   return { ok: storage.ok && play.ok && !probes.some((line) => line.includes('FAILED')), summary: `${storageLine}; ${playLine}` };
 };
 
+/**
+ * Starts the private test community over, once per token: a new island post is discovered and the island posts
+ * before it are taken down by a moderator removal (they can be approved back; nothing in storage is deleted).
+ * Only a build made with LANDS_FRESH_ISLAND does this, and only in the designated private test community.
+ */
+const freshIsland = async (): Promise<string> => {
+  const [token, rawName] = __LANDS_FRESH_ISLAND__.split('|');
+  const name = cleanIslandName(rawName);
+  if (!token || !name) return 'skipped: no token or name';
+  const subreddit = await reddit.getCurrentSubreddit();
+  if (subreddit.name.toLowerCase() !== devvitConfig.dev.subreddit.toLowerCase() || subreddit.type !== 'private') return 'skipped: not the private test community';
+  const key = 'ops:fresh-island';
+  if (await kv.get(key) === token) return 'already done for ' + token;
+  await kv.set(key, token);
+  const before = await reddit.getNewPosts({ subredditName: subreddit.name, limit: 25 }).all();
+  const named = await kv.getMany(before.map(post => islandNameKey(post.id)));
+  const old = before.filter((post, i) => !!named[i] || post.title.includes(GAME_CONFIG.displayName) || post.title.includes('island'));
+  const post = await createPost(name);
+  const removed: string[] = [];
+  for (const island of old) await reddit.remove(island.id, false).then(() => removed.push(island.id)).catch(error => console.error('could not take down', island.id, error));
+  return `new island "${name}" at https://www.reddit.com/r/${subreddit.name}/comments/${post.id.replace(/^t3_/, '')}/ ; taken down: ${removed.join(', ') || 'none'}`;
+};
+
 internal.post('/triggers/on-app-upgrade', async (c) => {
   try {
+    if (__LANDS_FRESH_ISLAND__) console.log('fresh island (upgrade):', await freshIsland().catch(error => 'FAILED ' + String(error)));
     const { summary } = await runChecks('upgrade');
     if (__LANDS_STUDIO_CHECK__) {
       const subreddit = await reddit.getCurrentSubreddit();
