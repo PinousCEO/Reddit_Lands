@@ -42,7 +42,10 @@ export const TERRAIN_HEIGHT: Record<TerrainType, number> = {
   [Terrain.Road]: 0.19,
 };
 
+import type { Rect } from './editor';
+
 export type TerrainGrid = {
+  fishingCourt?: Rect;
   width: number;
   height: number;
   /** Row-major, index = y * width + x. */
@@ -70,12 +73,12 @@ export const isLand = (t: TerrainType): boolean => t !== Terrain.Sea;
 export const isWalkable = (t: TerrainType): boolean => t !== Terrain.Sea;
 
 /** Compact wire/storage format: one digit per tile, row-major. */
-export type EncodedGrid = { w: number; h: number; t: string };
+export type EncodedGrid = { w: number; h: number; t: string; fishingCourt?: Rect };
 
 export const encodeGrid = (g: TerrainGrid): EncodedGrid => {
   let t = '';
   for (let i = 0; i < g.tiles.length; i++) t += String(g.tiles[i]);
-  return { w: g.width, h: g.height, t };
+  return { w: g.width, h: g.height, t, ...(g.fishingCourt && {fishingCourt:g.fishingCourt}) };
 };
 
 export const decodeGrid = (e: EncodedGrid): TerrainGrid => {
@@ -89,7 +92,7 @@ export const decodeGrid = (e: EncodedGrid): TerrainGrid => {
     if (v < 0 || v > 5) throw new Error(`decodeGrid: invalid tile '${e.t[i]}' at ${i}`);
     tiles[i] = v;
   }
-  return { width: e.w, height: e.h, tiles };
+  return { width: e.w, height: e.h, tiles, ...(e.fishingCourt && {fishingCourt:e.fishingCourt}) };
 };
 
 export const countTiles = (g: TerrainGrid): Record<TerrainType, number> => {

@@ -1,8 +1,8 @@
-import type { BuyLandResponse, IslandDTO, LandMarketResponse, LandQuoteResponse } from '../../shared/api/contracts';
+import type { BuyLandResponse, IslandDTO, LandValueMap, LandMarketResponse, LandQuoteTile, LandQuoteResponse } from '../../shared/api/contracts';
 import { getBuiltinAsset } from '../../shared/assets/catalog';
-import { appraiseLand } from '../../shared/economy/district';
-import { rectOf } from '../../shared/world/editor';
-import { overlaps, tilesOwnedBy, type Claim } from '../../shared/world/land';
+import { appraiseLand, appraiseLandTiles } from '../../shared/economy/district';
+import { EDIT_MARGIN, rectOf, type Rect } from '../../shared/world/editor';
+import { freeTilesLeft, overlaps, ownerAt, tilesOwnedBy, type Claim } from '../../shared/world/land';
 import type { KeyValueStore } from '../ports/kv';
 import { districtPlaces, settleIsland } from './ecoService';
 import { getOrCreateIsland, planLandPurchase } from './islandService';
@@ -43,6 +43,31 @@ export const landMarket = async (kv: KeyValueStore, island: IslandDTO, viewer: s
   };
 };
 
+/** The map uses the same settled traffic and per-tile assessor as the purchase quote. */
+export const landValueMap = async (kv: KeyValueStore, postId: string, player: PropertyPlayer, clock: () => number): Promise<LandValueMap> =>
+  withLock(kv, islandLock(postId), async () => {
+    const at = clock();
+    const island = await getOrCreateIsland(kv, postId, at);
+    const [places, catalog] = await Promise.all([districtPlaces(kv, island, at), loadBenchmarks(kv)]);
+    const { w, h } = island.grid;
+    const base = catalog.land.baseCoinsPerTile;
+    const values = appraiseLandTiles({ x0: 0, y0: 0, w, d: h }, places, base);
+    const mask = (r: Rect) => {
+      for (let y = Math.max(0, r.y0); y < Math.min(h, r.y0 + r.d); y++)
+        values.fill(0, y * w + Math.max(0, r.x0), y * w + Math.min(w, r.x0 + r.w));
+    };
+    mask({ x0: 0, y0: 0, w, d: EDIT_MARGIN });
+    mask({ x0: 0, y0: h - EDIT_MARGIN, w, d: EDIT_MARGIN });
+    mask({ x0: 0, y0: 0, w: EDIT_MARGIN, d: h });
+    mask({ x0: w - EDIT_MARGIN, y0: 0, w: EDIT_MARGIN, d: h });
+    for (const claim of island.claims ?? []) mask(claim);
+    for (const object of island.objects) {
+      const def = getBuiltinAsset(object.assetId);
+      if (def && def.category !== 'nature' && object.owner !== player.id) mask(rectOf(object, def));
+    }
+    return { revision: island.revision, width: w, base, values };
+  });
+
 /** The island lock also serializes building edits and settlements. Wallet locks span every island. */
 export const landAction = async (kv: KeyValueStore, postId: string, player: PropertyPlayer, action: Action, input: Record<string, unknown>,
   clock: () => number): Promise<BuyLandResponse | LandQuoteResponse> => {
@@ -61,12 +86,21 @@ export const landAction = async (kv: KeyValueStore, postId: string, player: Prop
       const plan = planLandPurchase(island, input, player);
       if (!plan.ok) throw new LandError(plan.code, plan.message);
       next = plan.next;
-      // The marked rectangle is appraised as a whole; the player pays that rate for the tiles that are new and not free.
       const rect = plan.rect;
-      const appraisal = appraiseLand(rect, await districtPlaces(kv, island, clock()), catalog.land.baseCoinsPerTile);
-      const paidTiles = plan.price / catalog.land.baseCoinsPerTile;
-      price = Math.round(appraisal * paidTiles / (rect.w * rect.d));
-      if (action === 'quote') return { price, appraisal, revision: island.revision };
+      const claims = island.claims ?? [];
+      const places = await districtPlaces(kv, island, clock());
+      const values = appraiseLandTiles(rect, places, catalog.land.baseCoinsPerTile);
+      const tiles: LandQuoteTile[] = values.map((value, index) => {
+        const x = rect.x0 + index % rect.w;
+        const y = rect.y0 + Math.floor(index / rect.w);
+        return { value, status: ownerAt(claims, x, y)?.owner === player.id ? 'owned' : 'paid' };
+      });
+      // Cover the most valuable new tiles first, independent of drag direction.
+      const grant = freeTilesLeft(claims, player.id);
+      const uncovered = tiles.filter(tile => tile.status === 'paid').sort((a, b) => b.value - a.value);
+      for (const tile of uncovered.slice(0, grant)) tile.status = 'free';
+      price = uncovered.slice(grant).reduce((sum, tile) => sum + tile.value, 0);
+      if (action === 'quote') return { price, appraisal: values.reduce((sum, value) => sum + value, 0), tiles, revision: island.revision };
       // Old clients displayed the flat base price and can only confirm a transaction for that amount.
       if ((input.expectedPrice === undefined ? plan.price : input.expectedPrice) !== price) throw stale();
     } else {
@@ -120,6 +154,7 @@ export const landAction = async (kv: KeyValueStore, postId: string, player: Prop
       }
       next = { ...island, objects, claims: claims.map(c => c.id === claim.id ? updated : c), revision: island.revision + 1 };
     }
+    if (next.coastalTrade && seller) next.coastChangedAt = clock();
     return commitPropertyTrade(kv, island, next, expected, writes, player.id, price, seller);
   };
   return withLock(kv, islandLock(postId), run);

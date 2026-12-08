@@ -25,7 +25,7 @@ export const bulletinText = (islandName: string, economy: EconomyDTO, /** What t
   const [today, what] = EVENTS[economy.event] ?? EVENTS.calm;
   const [tomorrow] = EVENTS[economy.tomorrow] ?? EVENTS.calm;
   const open = economy.places.filter(p => p.licensed);
-  const visits = economy.places.reduce((sum, p) => sum + p.visitorsToday, 0);
+  const visits = economy.places.reduce((sum, p) => sum + p.placeVisitorsToday, 0);
   const lines = [
     `**${plain(islandName)} · island bulletin, day ${economy.day}**`,
     '',
@@ -36,7 +36,7 @@ export const bulletinText = (islandName: string, economy: EconomyDTO, /** What t
   if (level !== undefined && ISLAND_LEVELS[level]) {
     const next = ISLAND_LEVELS[level + 1];
     lines.push('', next
-      ? `This island is a **${LEVELS[ISLAND_LEVELS[level].id]}**. ${Math.max(1, next.residents - economy.population)} more residents and it becomes a ${LEVELS[next.id]}; everybody running a place here then gets a founders' grant.`
+      ? `This island is a **${LEVELS[ISLAND_LEVELS[level].id]}**. ${Math.max(1, next.residents - economy.population)} more residents and it becomes a ${LEVELS[next.id]}; the island's contributors then receive founders' grants.`
       : `This island is a **${LEVELS[ISLAND_LEVELS[level].id]}**: as large as an island gets.`);
   }
   // Yesterday's closed books when there are any; otherwise the day so far.
@@ -60,7 +60,7 @@ export const bulletinText = (islandName: string, economy: EconomyDTO, /** What t
     for (const p of busiest) lines.push(`- ${p.name}: ${coins(p.net)} Coins${p.fame > 0 ? ` · well known, it brought ${p.fame} new residents` : ''}`);
   }
   if (open.length === 0) lines.push('', 'There are no shops open here right now.');
-  else if (open.length === 1 && open[0].visitorsToday === 0) {
+  else if (open.length === 1 && open[0].placeVisitorsToday === 0) {
     lines.push('', 'The shop is open and waiting for its first visitor of the day.');
   }
   lines.push('', '*Open the post to build, collect and climb the board. This comment is rewritten once an island day.*');

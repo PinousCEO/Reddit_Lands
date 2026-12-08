@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { IslandDTO } from '../../shared/api/contracts';
 import { getBuiltinAsset, registerAssets } from '../../shared/assets/catalog';
-import { canEditObject, pendingCost, useGame } from './store';
+import { canEditObject, pendingCost, readDraft, useGame } from './store';
 
 vi.mock('../platform/platform', () => ({
   apiHeaders: () => ({}),
@@ -117,13 +117,13 @@ it('takes a second and third order while a design is being made, and sends them 
     void game.createOnLot(prompt);
   };
   order(3, 'First well');
-  expect(useGame.getState()).toMatchObject({ studioBusy: true, studioQueue: [], edit: null });
-  // The Studio is busy: the next two orders wait on their own lots, and the player is back on the island each time.
+  expect(useGame.getState()).toMatchObject({ studioBusy: true, studioQueue: [], edit: { tool: 'hand', lot: null } });
+  // The Studio is busy: the next two orders wait on their own lots, and the player keeps building each time.
   order(5, 'Second well');
   order(7, 'Third well');
   expect(sent.map(o => o.prompt)).toEqual(['First well']);
-  expect(useGame.getState().studioQueue.map(o => [o.prompt, o.site.x0])).toEqual([['Second well', 5], ['Third well', 7]]);
-  expect(useGame.getState().edit).toBeNull();
+  expect(useGame.getState().studioQueue.map(o => [o.prompt, o.site!.x0])).toEqual([['Second well', 5], ['Third well', 7]]);
+  expect(useGame.getState().edit).toMatchObject({ tool: 'hand', lot: null });
   // One can be taken back before its turn.
   game.cancelQueuedDesign(useGame.getState().studioQueue[1].id);
   expect(useGame.getState().studioQueue.map(o => o.prompt)).toEqual(['Second well']);
@@ -170,7 +170,7 @@ it('only replays the original Studio order through a lost acknowledgement and a 
   expect(useGame.getState()).toMatchObject({ studioBusy: false, studioReconnecting: false, owned: [studioWell.id], gold });
 });
 
-it('parks undo and redo immediately, even before the order is acknowledged, and keeps one-tap edits independent', async () => {
+it('keeps the building draft open with its undo history while a design is ordered, and places the result into the same draft', async () => {
   let acknowledge!: (response: Response) => void;
   const pending = new Promise<Response>(resolve => { acknowledge = resolve; });
   const post = vi.fn(() => pending);
@@ -187,17 +187,12 @@ it('parks undo and redo immediately, even before the order is acknowledged, and 
   game.setTool('lot');
   game.setLot({ x0: 4, y0: 4, w: 1, d: 1 });
   const submitted = game.createOnLot('Shore well');
-  expect(useGame.getState()).toMatchObject({ edit: null, studioSubmitting: true, parkedEdit: { tool: 'hand', lot: null, state: draft.state, past: draft.past, future: draft.future } });
-  // Picking up an existing object for a one-tap move cannot save the parked draft.
-  useGame.setState({ quick: true });
-  game.startEdit();
-  expect(useGame.getState().edit?.state.objects).toEqual([well]);
-  game.cancelEdit();
-  useGame.setState({ quick: false });
+  // Nothing the player was decorating is hidden or parked: the same draft stays on screen and editable.
+  expect(useGame.getState()).toMatchObject({ studioSubmitting: true, parkedEdit: null, edit: { tool: 'hand', lot: null, state: draft.state, past: draft.past, future: draft.future } });
   const receipt = useGame.getState().studioJob!;
   acknowledge(Response.json({ job: { ...receipt, status: 'ready', result: finishedDesign } }));
   await submitted;
-  expect(useGame.getState().edit).toBeNull();
+  expect(useGame.getState().edit!.state).toBe(draft.state);
   useGame.setState({ marketTab: 'land', districtPage: { objectId: well.id }, mailboxOpen: true, ledgerOpen: true, businessFor: well.id, cinematic: true });
   expect(game.placeAsset(studioWell.id)).toBe(true);
   expect(useGame.getState()).toMatchObject({
@@ -212,7 +207,7 @@ it('parks undo and redo immediately, even before the order is acknowledged, and 
   expect(game.placeAsset(studioWell.id)).toBe(false);
 });
 
-it('returns to the island on submit, leaves the open market alone on delivery, then places only by explicit request', async () => {
+it('stays in Build on submit, leaves the open market alone on delivery, then places only by explicit request', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('window', { setTimeout });
   const site = { islandId: studioIsland.id, x0: 4, y0: 4, w: 1, d: 1 };
@@ -233,11 +228,11 @@ it('returns to the island on submit, leaves the open market alone on delivery, t
   game.setTool('lot');
   game.setLot({ x0: 4, y0: 4, w: 1, d: 1 });
   await game.createOnLot('Shore well');
-  expect(useGame.getState().edit).toBeNull();
+  expect(useGame.getState().edit).toMatchObject({ tool: 'hand', lot: null });
   game.openMarket('land');
   delivered = true;
   await vi.advanceTimersByTimeAsync(1600);
-  expect(useGame.getState()).toMatchObject({ edit: null, marketTab: 'land', studioResult: null, owned: [studioWell.id], gold });
+  expect(useGame.getState()).toMatchObject({ marketTab: 'land', studioResult: null, owned: [studioWell.id], gold });
   expect(game.placeStudioAtSite()).toBe(true);
   expect(useGame.getState()).toMatchObject({ marketTab: null, edit: { tool: 'lot' }, studioResult: studioWell });
   expect(useGame.getState().edit!.state.objects.map(o => o.assetId)).toEqual([well.assetId, studioWell.id]);
@@ -276,7 +271,7 @@ it('shows a rejected submission at its original site without interrupting anothe
   rejectOrder(Response.json({ status: 'error', code: 'insufficient_gold', message: 'Not enough Gold.' }, { status: 402 }));
   await submitting;
   expect(useGame.getState()).toMatchObject({
-    mailboxOpen: true, edit: null, studioBusy: false, studioSubmitting: false, gold, owned: [],
+    mailboxOpen: true, edit: { tool: 'hand', lot: null }, studioBusy: false, studioSubmitting: false, gold, owned: [],
     studioJob: { status: 'failed', site: { ...lot, islandId: studioIsland.id }, error: { code: 'insufficient_gold' } },
   });
 });
@@ -304,4 +299,42 @@ it('replays a lost retry against the same failed receipt without closing the cur
   await vi.advanceTimersByTimeAsync(5000);
   expect(posts).toEqual(Array(2).fill({ requestId: failed.id, retryOf: failed.id, retryFailedAt: failed.createdAt }));
   expect(useGame.getState()).toMatchObject({ marketTab: 'mine', studioJob: { status: 'ready', site }, studioBusy: false, owned: [studioWell.id] });
+});
+
+it('orders from the workshop by size without touching the draft, queues while busy, and keeps the draft across a reload', async () => {
+  const memory = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v), removeItem: (k: string) => void memory.delete(k),
+  });
+  const sent: { prompt: string; footprint: [number, number]; site?: unknown }[] = [];
+  vi.stubGlobal('fetch', (_url: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Promise.resolve(Response.json({ job: null }));
+    sent.push(JSON.parse(init.body as string));
+    return new Promise<Response>(() => undefined);
+  });
+  registerAssets([studioWell]);
+  useGame.setState({ island: studioIsland, landRules: false, owned: [], viewer: { userId: 'maker', username: 'maker' } });
+  const game = useGame.getState();
+  game.startEdit();
+  game.placeAsset('builtin:well');
+  expect(game.placeAt(4.5, 4.5)).toBe(true);
+  const draft = useGame.getState().edit!;
+  game.openWorkshop();
+  expect(useGame.getState()).toMatchObject({ workshopOpen: true, edit: { state: draft.state, past: draft.past } });
+  void game.createInWorkshop('A lemon stall', [3, 2], true);
+  void game.createInWorkshop('A blue bench', [1, 1], false);
+  expect(sent).toEqual([expect.objectContaining({ prompt: 'A lemon stall', footprint: [3, 2], daily: true })]);
+  expect(sent[0].site).toBeUndefined();
+  // The second order waits its turn even though it has no lot on the island.
+  expect(useGame.getState().studioQueue.map(o => [o.prompt, o.site])).toEqual([['A blue bench', undefined]]);
+  expect(useGame.getState().edit!.state).toBe(draft.state);
+  // The draft is written to this browser shortly after the change and comes back on the next Build.
+  await vi.waitFor(() => expect(readDraft('maker', studioIsland.id)?.objects).toHaveLength(2));
+  useGame.setState({ edit: null });
+  game.startEdit();
+  expect(useGame.getState().edit!.state.objects.map(o => o.assetId)).toEqual(['builtin:well', 'builtin:well']);
+  expect(useGame.getState().draftRestoredAt).not.toBeNull();
+  // Cancel throws it away on purpose.
+  game.cancelEdit();
+  expect(readDraft('maker', studioIsland.id)).toBeNull();
 });

@@ -49,13 +49,18 @@ export const cleanAssetName = (raw: unknown, fallback: string): string => {
   return clean.length >= 2 ? clean : fallback;
 };
 
-const STOPWORDS = new Set(['an', 'the', 'with', 'and', 'of', 'on', 'in', 'at', 'by', 'to', 'for', 'its', 'that', 'into', 'from', 'little', 'some']);
+const STOPWORDS = new Set(['an', 'the', 'with', 'and', 'of', 'on', 'in', 'at', 'by', 'to', 'for', 'its', 'that', 'into', 'from', 'little', 'some',
+  // Size words describe the lot, not the thing: "a 4×3 tile flower shop" is a "Flower Shop".
+  'tile', 'tiles', 'lot', 'sized', 'size', 'square', 'squares', 'x']);
+/** "4x3", "4 × 3", "12x12" and bare numbers say how big, not what. */
+const SIZE_WORDS = /\b\d+\s*[x×*]\s*\d+\b|\b\d+\b/giu;
 
 const titleFromPrompt = (prompt: string, category: CustomCategory): string => {
   // The name is the thing itself, not what comes with it: "A high school with a clock over the door" is "High School".
   const head = prompt.split(/\s+(?:with|featuring|that|which|where|next to|beside|near|full of|made of|by the|in the|on the|over the|under the)\s+|[,.;:(]/iu)[0];
   const subject = head.replace(/[^\p{L}\p{N}]/gu, '').length >= 2 ? head : prompt;
   const words = subject
+    .replace(SIZE_WORDS, ' ')
     .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
     .split(/\s+/)
     // Skip little words so "a stone well with a red roof" becomes "Stone Well Red", not "Stone Well With".
@@ -80,7 +85,8 @@ export const makeCustomAsset = (
 ): AssetDef => {
   // The size the player asked for wins over whatever the generator returned.
   if (meta.footprint && raw && typeof raw === 'object') raw = { ...(raw as object), footprint: meta.footprint };
-  const name = cleanAssetName(meta.name, titleFromPrompt(meta.prompt, category));
+  const modelName = typeof meta.name === 'string' ? meta.name.replace(/\b\d+\s*[x×*]\s*\d+\b\s*(tiles?\s*)?/giu, '').trim() : meta.name;
+  const name = cleanAssetName(modelName, titleFromPrompt(meta.prompt, category));
   const prompt = meta.prompt.replace(/[\u0000-\u001f\u007f<>]/g, ' ').trim().slice(0, 300);
   const base = { id, name, category, walkable: false, creatorId: meta.creatorId, creatorName: meta.creatorName,
     ...(meta.footprint && { fitModelToFootprint: true as const }), ...(prompt ? { prompt } : {}) };

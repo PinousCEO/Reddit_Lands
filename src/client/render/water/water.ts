@@ -115,6 +115,9 @@ export const buildWater = (field: TerrainField): Water => {
   mesh.receiveShadow = false;
   mesh.renderOrder = 2;
   mesh.name = 'water';
+  // Where the sea starts to fade into the horizon colour (world units from the centre). A view that looks far out
+  // to sea, like fishing on a phone, can push it back for a while.
+  mesh.userData.fade = { near: uniforms.uFadeNear, far: uniforms.uFadeFar };
   return {
     mesh,
     uniforms,

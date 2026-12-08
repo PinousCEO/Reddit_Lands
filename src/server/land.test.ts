@@ -146,7 +146,10 @@ describe('buying land', () => {
     const { island, wallet } = await t.init();
     const rect = { revision: island.revision, x0: 1, y0: 1, w: 12, d: 12 };
     const quote = await t.quote(rect);
-    expect(quote.price).toBe(Math.round(quote.appraisal * (144 - 25) / 144));
+    expect(quote.tiles).toHaveLength(144);
+    expect(quote.tiles.filter(tile => tile.status === 'free')).toHaveLength(25);
+    const sortedValues = quote.tiles.map(tile => tile.value).sort((a, b) => b - a);
+    expect(quote.price).toBe(sortedValues.slice(25).reduce((total, value) => total + value, 0));
     const buy = await t.post('/land/buy', { ...rect, expectedPrice: quote.price });
     expect(buy.status).toBe(200);
     expect(buy.body.wallet.balance).toBe(wallet!.balance - quote.price);

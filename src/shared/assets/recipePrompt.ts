@@ -80,6 +80,7 @@ COMPOSITION
   seating (a bench, chairs, a picnic table, a pavilion: people sit and rest), advert (a shop sign, billboard, banner, sandwich board, menu board: it points people to a shop),
   light (a street lamp, lanterns), greenery (trees, flowers, planters, hedges), water (a fountain, pond, well), art (a statue, sculpture, monument, mural),
   play (a swing, slide, ride, game), none (anything else). The game works out what that is worth; you only name it.
+- For chairs and benches use a separate horizontal box or cushion for the seat, about 0.22 tiles above the ground, at least 0.2 wide and 0.16 deep. Face it toward +z with the backrest behind it. Residents sit on this part.
 - THIN THINGS STAY THIN: a sign, banner, fence, gate or wall is wide and flat. Build it along x (left to right) and keep every part within 0.4 of z = 0,
   so it takes one row of tiles, not a square. Do not add a base slab that fills the whole lot under a thin thing.
 - BIG MACHINES AND TOWERS: use "setpieces" for the four named structures. Model other kinds from their actual profile with mesh and supporting parts.

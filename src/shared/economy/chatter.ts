@@ -21,11 +21,42 @@ export type ChatPlace = {
   community?: 'housing' | 'school' | 'health' | 'civic' | null;
   feedback?: { reason: VisitReason; count: number }[];
   offers: { name: string; price: number; /** 0 = bottom of the allowed range, 1 = top. */ dear: number; soldOut: boolean; free: boolean }[];
+  /** Mini-game crowns its owner holds on this island, with what they were for ("Sea bass · 68 cm", "Level 7"). */
+  crown?: { game: 'fishing' | 'golf'; detail: string }[];
 };
 
-export type ChatContext = { place: ChatPlace | null; mode: 'idle' | 'walk' | 'queue' | 'watch'; hour: number };
+/** "Sea bass · 68 cm" -> "a 68 cm sea bass". */
+const catchOf = (detail: string): string => {
+  const [species, size] = detail.split(' · ');
+  return size ? `a ${size} ${species.toLowerCase()}` : 'the biggest fish';
+};
 
-const pick = <T>(list: readonly T[], seed: number): T => list[Math.abs(Math.floor(seed)) % list.length];
+/**
+ * Word about a champion's place: the owner holds the island's fishing record or is its best golfer. People come by
+ * to see it, and say so. `buying` is a customer at the counter; otherwise a passer-by.
+ */
+export const crownLine = (crown: NonNullable<ChatPlace['crown']>[number], label: string, seed: number, buying = false): string => {
+  if (crown.game === 'fishing') {
+    return pick(buying
+      ? [`Bought from the fishing champion! Wait till I tell everyone.`, `So this is where the record holder works. Worth the walk.`]
+      : [`Did you hear? Whoever runs ${label} landed ${catchOf(crown.detail)}.`, `That's the fishing champion's place. I had to see it.`,
+        `They say the owner of ${label} holds the island fishing record.`], seed);
+  }
+  return pick(buying
+    ? [`Bought from the island's best golfer. Not bad at all.`, `The golf champion's shop! I'll be back.`]
+    : [`The owner of ${label} is the best golfer on the island, you know.`, `I heard the golf champion runs ${label}. ${crown.detail}, apparently.`], seed);
+};
+
+export type ChatContext = { place: ChatPlace | null; mode: 'idle' | 'walk' | 'queue' | 'watch' | 'sit'; hour: number };
+
+/** A name that brings its own article keeps only that one: "pass the The Last Fluke" reads "pass The Last Fluke". */
+export const tidyLine = (s: string): string => s.replace(/\b[Tt]he (?=The\b)/g, '');
+const pick = <T>(list: readonly T[], seed: number): T => {
+  const v = list[Math.abs(Math.floor(seed)) % list.length];
+  if (typeof v === 'string') return tidyLine(v) as T;
+  if (Array.isArray(v)) return v.map(x => (typeof x === 'string' ? tidyLine(x) : x)) as T;
+  return v;
+};
 const lower = (s: string): string => s.toLowerCase();
 
 const AROUND = {
@@ -57,6 +88,7 @@ export const neighborExchange = (ctx: ChatContext, seed: number): readonly [stri
 
 /** One spoken line for a resident in this situation. */
 export const chatterLine = (ctx: ChatContext, seed: number): string => {
+  if (ctx.mode === 'sit') return pick(["I'll sit here a little longer.", "Ah, my feet needed that.", ctx.place ? `I'll remember ${ctx.place.label}. It's nice here.` : "Good spot to watch the island go by."], seed);
   const p = ctx.place;
   if (!p) {
     const part = ctx.hour >= 17.25 && ctx.hour < 20 ? AROUND.evening : ctx.hour >= 20 || ctx.hour < 5.5 ? AROUND.night : AROUND.day;
@@ -75,6 +107,8 @@ export const chatterLine = (ctx: ChatContext, seed: number): string => {
   }
   if (!offer) return pick([`So this is ${p.label}.`], seed);
 
+  // A champion's place is talked about: "the owner caught the island's biggest fish!"
+  if (p.crown?.length && seed % 3 === 1) return crownLine(p.crown[(seed >> 2) % p.crown.length], p.label, seed >> 4);
   // Bystanders relay a recurring observation about this particular shop.
   const reports = p.feedback?.filter(f => f.count >= 3) ?? [];
   if (reports.length && seed % 3 === 0) {

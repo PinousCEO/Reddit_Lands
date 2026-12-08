@@ -1,21 +1,22 @@
 import type { EconomyDTO, IslandDTO, TipsDTO, WalletDTO } from '../../shared/api/contracts';
-import { emptiedTips, rollTips, tipJar, type TipRecord } from '../../shared/economy/progress';
+import { emptiedTipLedger, tipJar, tipRecordFor } from '../../shared/economy/progress';
 import type { KeyValueStore } from '../ports/kv';
 import { walletLock, withLock } from './lock';
 import { getOrCreateWallet, walletKey } from './walletService';
 
 /**
  * Tip jars: what guests left at each shop, waiting for its owner to collect it.
- * The amounts come from the settled books; this service remembers only what was taken out.
+ * The amounts come from the settled books; this service remembers only what was taken out, per operator.
+ * A place's revenue in the books is its current operator's (since they took it over), so a jar never hands the
+ * previous owner's tips to a buyer.
  * Call it under the island lock, after settling.
  */
 export const tipsKey = (postId: string, objectId: string): string => `tips:${postId}:${objectId}`;
 
-const parse = (raw: string | undefined): TipRecord | null => {
+const parse = (raw: string | undefined): unknown => {
   if (!raw) return null;
   try {
-    const v = JSON.parse(raw) as TipRecord;
-    return Number.isSafeInteger(v.day) && Number.isFinite(v.today) && Number.isFinite(v.yesterday) ? v : null;
+    return JSON.parse(raw);
   } catch {
     return null;
   }
@@ -29,7 +30,7 @@ export const tipsFor = async (kv: KeyValueStore, island: IslandDTO, economy: Eco
   const stored = await kv.getMany(mine.map(p => tipsKey(island.id, p.objectId)));
   const out: TipsDTO = {};
   mine.forEach((p, i) => {
-    const jar = tipJar(rollTips(parse(stored[i]), economy.day), p.revenueToday, p.revenueYesterday, p.grade);
+    const jar = tipJar(tipRecordFor(parse(stored[i]), userId, economy.day), p.revenueToday, p.revenueYesterday, p.grade);
     if (jar > 0) out[p.objectId] = jar;
   });
   return out;
@@ -44,9 +45,9 @@ export const collectTips = async (kv: KeyValueStore, island: IslandDTO, economy:
   if (!place.licensed || place.operatorId !== userId) return { ok: false, code: 'forbidden', message: 'Only whoever runs the shop may empty its tip jar.' };
   const key = tipsKey(island.id, place.objectId);
   const raw = await kv.get(key);
-  const paid = tipJar(rollTips(parse(raw), economy.day), place.revenueToday, place.revenueYesterday, place.grade);
+  const paid = tipJar(tipRecordFor(parse(raw), userId, economy.day), place.revenueToday, place.revenueYesterday, place.grade);
   if (paid <= 0) return { ok: false, code: 'forbidden', message: 'The tip jar is empty.' };
-  const after = JSON.stringify(emptiedTips(economy.day, place.revenueToday, place.revenueYesterday));
+  const after = JSON.stringify(emptiedTipLedger(parse(raw), userId, economy.day, place.revenueToday, place.revenueYesterday));
   const wallet = await withLock(kv, walletLock(userId), async () => {
     const purse = await getOrCreateWallet(kv, userId);
     const next = { balance: purse.balance + paid };

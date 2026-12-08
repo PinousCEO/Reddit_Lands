@@ -1,0 +1,604 @@
+.harbor-game {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  isolation: isolate;
+  color: #294c43;
+  pointer-events: none;
+  font: 600 15px/1.3 'Figtree Variable', sans-serif;
+}
+.harbor-game button,
+.harbor-game select {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.harbor-game button:focus-visible,
+.harbor-game input:focus-visible,
+.harbor-game select:focus-visible {
+  outline: 3px solid #dc744e;
+  outline-offset: 3px;
+}
+.harbor-game button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+.harbor-head {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.harbor-head > div,
+.harbor-head > button,
+.golf-pass,
+.harbor-paper,
+.photo-controls {
+  background: #fff6df;
+  border: 1px solid #c9b78e;
+  box-shadow: 0 3px 0 #8d785f38, 0 6px 18px #25473a1f;
+}
+.harbor-head > div {
+  border-radius: 5px 14px 7px 10px;
+  padding: 8px 16px 10px;
+  border-left: 5px solid #d78161;
+  max-width: calc(100% - 64px);
+}
+.harbor-head small,
+.harbor-status small,
+.photo-request small,
+.postcard-print small {
+  font-size: 12px;
+  letter-spacing: 0.065em;
+  color: #656b53;
+}
+.harbor-head h2,
+.harbor-paper h3 {
+  font: 650 clamp(20px, 3.5vw, 28px) / 1.08 'Fraunces Variable', Georgia, serif;
+  letter-spacing: -0.025em;
+  margin: 2px 0 0;
+}
+.harbor-head > button {
+  pointer-events: auto;
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+.harbor-head svg {
+  width: 18px;
+  height: 18px;
+}
+.golf-surface {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+  outline: none;
+}
+/* Games played on the island pull the eye in: the edges of the scene soften and darken. */
+.game-focus {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 64% 70% at 50% 56%, transparent 50%, rgba(14, 40, 46, 0.42) 100%);
+  -webkit-backdrop-filter: blur(3.5px) saturate(0.8);
+  backdrop-filter: blur(3.5px) saturate(0.8);
+  -webkit-mask-image: radial-gradient(ellipse 62% 70% at 50% 56%, transparent 56%, #000 98%);
+  mask-image: radial-gradient(ellipse 62% 70% at 50% 56%, transparent 56%, #000 98%);
+  animation: focus-in 700ms ease both;
+}
+@keyframes focus-in { from { opacity: 0; } }
+/* On a phone the boat-fishing view is tall and narrow and fish swim right down to its lower edge:
+   keep that water sharp, with only a light shade at the very corners. */
+@media (max-width: 600px), (max-height: 520px) {
+  .fish-view .game-focus {
+    background: radial-gradient(ellipse 85% 80% at 50% 50%, transparent 72%, rgba(14, 40, 46, 0.2) 100%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+/* Stone skipping: the arrow-key hint only where there are arrow keys. */
+.skip-hint--touch { display: none; }
+@media (hover: none), (pointer: coarse), (max-width: 600px) {
+  .skip-hint--keys { display: none; }
+  .skip-hint--touch { display: inline; }
+}
+
+/* Golf: one bar across the top holds the hole, the putt and the pass. Nothing covers the course below it. */
+.golf-top {
+  position: absolute;
+  z-index: 2;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'hole aim pass close';
+  align-items: start;
+  gap: 10px;
+  pointer-events: none;
+}
+.golf-top > * { pointer-events: auto; }
+.golf-top .golf-hole {
+  grid-area: hole;
+  padding: 8px 16px 10px;
+  border-left: 5px solid #d78161;
+  border-radius: 5px 14px 7px 10px;
+  max-width: 280px;
+}
+.golf-hole small { font-size: 12px; letter-spacing: 0.065em; color: #656b53; }
+.golf-hole h2 {
+  margin: 2px 0 0;
+  font: 650 clamp(19px, 2.6vw, 26px) / 1.08 'Fraunces Variable', Georgia, serif;
+  letter-spacing: -0.025em;
+}
+.golf-hole .golf-retry { margin-top: 6px; }
+.golf-strokes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.golf-strokes i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.6px solid #9fb6a0;
+  transition: background 200ms, border-color 200ms, transform 300ms cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.golf-strokes i.is-used { background: #3f7a5c; border-color: #3f7a5c; transform: scale(1.12); }
+.golf-strokes i.is-over { border-color: #e4a893; }
+.golf-strokes i.is-over.is-used { background: #d7745c; border-color: #d7745c; }
+.golf-top .golf-aim {
+  grid-area: aim;
+  justify-self: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 12px;
+  width: min(430px, 100%);
+  padding: 8px 9px 8px 16px;
+  border-radius: 12px 16px 12px 16px;
+}
+.golf-power {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 800 11px/1 'Figtree Variable', sans-serif;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #5c6a58;
+}
+.golf-power input {
+  flex: 1;
+  min-width: 0;
+  height: 14px;
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 8px;
+  background:
+    linear-gradient(90deg, #4e8f62, #efbd57 58%, #e2806c) 0 0 / var(--fill, 50%) 100% no-repeat,
+    #e6dfc8;
+  box-shadow: inset 0 1px 2px rgba(60, 50, 30, 0.25);
+  cursor: pointer;
+}
+.golf-power input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #ffffff, #f4efdc 60%, #d8d0b4);
+  border: 2px solid #2f6b55;
+  box-shadow: 0 2px 4px rgba(30, 40, 30, 0.35);
+}
+.golf-power input::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fbf6e6;
+  border: 2px solid #2f6b55;
+}
+.golf-power input:disabled { opacity: 0.55; cursor: default; }
+.golf-power b {
+  min-width: 2ch;
+  font: 800 17px/1 'Fraunces Variable', Georgia, serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #294c43;
+  text-align: right;
+}
+.harbor-game .golf-putt {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 12px;
+  font: 800 16px/1 'Figtree Variable', sans-serif;
+  color: #fff7e2;
+  background: #2f6b55;
+  box-shadow: 0 4px 0 #1b4335;
+  cursor: pointer;
+  transition: transform 90ms ease, box-shadow 90ms ease;
+}
+.golf-putt:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #1b4335; }
+.golf-hint { grid-column: 1; font-size: 12.5px; color: #546255; }
+.harbor-game .golf-close {
+  grid-area: close;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fff6df;
+  border: 1px solid #c9b78e;
+  box-shadow: 0 3px 0 #8d785f38, 0 6px 18px #25473a1f;
+}
+.golf-close svg { width: 18px; height: 18px; }
+.golf-top .golf-pass {
+  grid-area: pass;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 6px 14px 9px 14px;
+  padding: 8px 13px;
+  font-variant-numeric: tabular-nums;
+}
+.golf-pass--bump strong { display: inline-block; animation: pass-bump 620ms cubic-bezier(0.2, 1.7, 0.4, 1) 1250ms both; }
+@keyframes pass-bump { 40% { transform: scale(1.45); color: #c98a1d; } }
+.golf-pass div { display: grid; gap: 1px; min-width: 100px; }
+.golf-pass strong { font-size: 16px; }
+.golf-pass small { font-size: 12px; color: #536556; }
+.golf-pass progress { width: 100%; height: 4px; accent-color: #528273; border: 0; }
+.golf-pass progress::-webkit-progress-bar { border-radius: 4px; background: #dfdbc2; }
+.golf-pass progress::-webkit-progress-value { border-radius: 4px; background: #528273; }
+.golf-token {
+  display: block; width: 30px; height: 30px; border-radius: 50%;
+  background: radial-gradient(circle at 31% 22%, #ffffffbd, transparent 38%),
+    radial-gradient(circle at 62% 80%, transparent 20%, #49695044 106%),
+    linear-gradient(140deg, #fff8df 35%, var(--ball-color) 36% 57%, #f5ecd0 59%);
+  box-shadow: inset -2px -3px 3px #5e60432b, 0 2px 3px #35564336;
+}
+.golf-token--coins {
+  background: radial-gradient(circle at 38% 30%, #ffefad, #e4b453 65%, #c29749);
+  border: 3px double #b38945;
+}
+.harbor-paper {
+  border-radius: 9px 16px 9px 15px;
+  pointer-events: auto;
+  padding: 13px 18px;
+}
+.photo-controls {
+  position: absolute;
+  left: 50%;
+  bottom: max(13px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 24px));
+  box-sizing: border-box;
+}
+.harbor-primary,
+.photo-actions button,
+.photo-hang button,
+.photo-tools button,
+.photo-album > button,
+.shop-postcard button {
+  border: 1px solid #b9ad89;
+  background: #f5e8c9;
+  border-radius: 8px;
+  padding: 8px 13px;
+  min-height: 44px;
+  color: #304c43;
+  cursor: pointer;
+}
+.harbor-game .harbor-primary {
+  background: #335f4b;
+  border-color: #284c3d;
+  color: #fff6dd;
+  font-weight: 750;
+}
+.postcard-viewfinder {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  width: min(77vw, 82dvh);
+  aspect-ratio: 1.5;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 150vmax #20392d47;
+  pointer-events: none;
+}
+.postcard-viewfinder i {
+  position: absolute;
+  border: solid #fff9e6;
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(0 1px 1px #32483b);
+}
+.postcard-viewfinder i:nth-child(1) {
+  left: 0;
+  top: 0;
+  border-width: 3px 0 0 3px;
+}
+.postcard-viewfinder i:nth-child(2) {
+  right: 0;
+  top: 0;
+  border-width: 3px 3px 0 0;
+}
+.postcard-viewfinder i:nth-child(3) {
+  left: 0;
+  bottom: 0;
+  border-width: 0 0 3px 3px;
+}
+.postcard-viewfinder i:nth-child(4) {
+  right: 0;
+  bottom: 0;
+  border-width: 0 3px 3px 0;
+}
+.photo-controls {
+  pointer-events: auto;
+  border-radius: 13px;
+  padding: 9px 15px;
+  width: min(320px, calc(100vw - 22px));
+  text-align: center;
+}
+.photo-request,
+.camera-buttons,
+.photo-tools,
+.photo-actions,
+.photo-hang {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+}
+.photo-request small {
+  font-size: 11px;
+}
+.photo-request span {
+  font-size: 12px;
+  border: 1px solid #bfbaa2;
+  border-radius: 12px;
+  padding: 2px 8px;
+}
+.photo-request .spotted {
+  background: #dcebc9;
+  border-color: #99ac80;
+}
+.camera-buttons {
+  margin: 5px 0;
+  gap: 5px;
+}
+.camera-buttons button {
+  border: none;
+  background: transparent;
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  font-size: 22px;
+}
+.camera-buttons .photo-shutter {
+  width: 59px;
+  height: 59px;
+  background: #f6e5c5;
+  border: 2px solid #7b725b;
+  display: grid;
+  place-items: center;
+}
+.photo-shutter i {
+  width: 43px;
+  height: 43px;
+  border: 1px solid #b86650;
+  border-radius: 50%;
+  background: #d57f63;
+  box-shadow: inset 0 2px 2px #efb499;
+}
+.photo-tools {
+  justify-content: space-between;
+  color: #586653;
+  font-size: 12px;
+}
+.photo-tools button {
+  min-height: 34px;
+  padding: 2px 10px;
+}
+.postcard-game.reviewing {
+  pointer-events: auto;
+  background: #24453940;
+}
+.photo-review {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  transform: translate(-50%, -50%);
+  max-height: calc(100dvh - 110px);
+  overflow: auto;
+  width: min(420px, calc(100vw - 26px));
+  box-sizing: border-box;
+  text-align: center;
+}
+.postcard-print {
+  background: #fff8e7;
+  padding: 7px 7px 9px;
+  margin: 0 0 8px;
+  border: 1px solid #cabc98;
+  box-shadow: 0 2px 4px #50483124;
+  color: #285346;
+  text-align: left;
+}
+.postcard-print img {
+  width: 100%;
+  display: block;
+  aspect-ratio: 1.5;
+  object-fit: cover;
+}
+.postcard-print figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 5px 0;
+}
+.postcard-print figcaption div {
+  display: grid;
+}
+.postcard-print strong {
+  font: italic 600 clamp(20px, 3.2vw, 27px) / 1.12 'Fraunces Variable', Georgia, serif;
+}
+.postcard-print small {
+  font: italic 13px Georgia, serif;
+}
+.postmark {
+  width: 37px;
+  height: 37px;
+  display: grid;
+  place-items: center;
+  border: 3px double #879887;
+  border-radius: 50%;
+  color: #728b77;
+  transform: rotate(-12deg);
+  font-size: 20px;
+}
+.postmark.stamped {
+  color: #ba7153;
+  border-color: #ba7153;
+}
+.photo-actions,
+.photo-hang {
+  margin-top: 9px;
+  flex-wrap: wrap;
+}
+.photo-hang select {
+  max-width: 65%;
+  min-width: 0;
+  min-height: 42px;
+}
+.harbor-game p[role='status'] {
+  margin: 8px 0 2px;
+  font-size: 13px;
+}
+.postcard-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 10px 0;
+}
+.postcard-grid button {
+  padding: 4px;
+  background: #fffaeb;
+  border: 1px solid #c7b78f;
+}
+.postcard-grid img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.5;
+}
+.shop-postcard {
+  padding: 8px 0;
+}
+/* Narrow screens: hole, pass and close on the first row, the putt control across the second. */
+@media (max-width: 760px) {
+  .golf-top {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'hole pass close' 'aim aim aim';
+    gap: 8px;
+  }
+  .golf-top .golf-aim { width: 100%; }
+}
+@media (max-width: 550px) {
+  .golf-top .golf-hole { padding: 7px 12px 8px; }
+  .golf-hole h2 { font-size: 18px; }
+  .golf-top .golf-pass { padding: 6px 10px; gap: 8px; }
+  .golf-pass .golf-token { width: 24px; height: 24px; }
+  .golf-pass div { min-width: 70px; }
+  .golf-pass div > small { display: none; }
+  .postcard-viewfinder {
+    width: 90vw;
+  }
+}
+/* A short landscape screen keeps one slim row so the course gets the height. */
+@media (max-height: 520px) and (min-width: 580px) {
+  .golf-top {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: 'hole aim pass close';
+    gap: 8px;
+  }
+  .golf-top .golf-hole { padding: 6px 12px 7px; }
+  .golf-top .golf-hole h2 { font-size: 18px; }
+  .golf-strokes { margin-top: 4px; }
+  .golf-top .golf-aim { padding: 5px 7px 5px 12px; row-gap: 2px; }
+  /* The control hint and the next prize stay, in one compact line each. */
+  .golf-top .golf-aim .golf-hint,
+  .golf-pass div > small {
+    display: block;
+    font-size: 11px;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .harbor-game .golf-putt { grid-row: 1 / 3; min-height: 40px; }
+  .golf-top .golf-pass { padding: 6px 10px; }
+  .golf-pass div { min-width: 0; max-width: 150px; }
+}
+@media (max-height: 480px) and (min-width: 580px) {
+  .photo-controls {
+    left: auto;
+    right: 10px;
+    transform: none;
+    width: 240px;
+  }
+  .postcard-viewfinder {
+    width: min(57vw, 98dvh);
+    left: 34%;
+    top: 52%;
+  }
+}
+/* A landscape phone: the title stays readable at the top; below it the print sits on the left and
+   its buttons on the right, so the whole card fits without scrolling. */
+@media (max-height: 520px) and (min-width: 580px) {
+  .postcard-game .harbor-head > div { padding: 6px 14px 7px; }
+  .postcard-game .harbor-head h2 { font-size: 20px; }
+  .postcard-game .photo-review {
+    top: auto;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    width: min(660px, calc(100vw - 24px));
+    max-width: none;
+    max-height: calc(100dvh - 84px);
+    padding: 10px 14px;
+  }
+  .postcard-game .photo-review:not(.photo-album) {
+    display: grid;
+    grid-template-columns: min(calc((100dvh - 186px) * 1.5), 54%) minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 16px;
+    align-items: start;
+    text-align: left;
+  }
+  .postcard-game .photo-review:not(.photo-album) > .postcard-print {
+    grid-row: 1 / -1;
+    margin: 0;
+  }
+  .postcard-game .photo-review:not(.photo-album) > :not(.postcard-print) { grid-column: 2; }
+  .postcard-game .photo-review .photo-actions,
+  .postcard-game .photo-review .photo-hang {
+    justify-content: flex-start;
+    margin-top: 8px;
+  }
+  .postcard-game .photo-review .photo-actions > button { flex: 1 1 auto; }
+  .postcard-game .photo-review .photo-hang select { flex: 1 1 100%; max-width: none; }
+  .postcard-game .photo-review .photo-hang button { flex: 1 1 100%; }
+  .postcard-game .photo-review .postcard-print strong { font-size: 20px; }
+  .postcard-game .photo-review .postmark { width: 30px; height: 30px; font-size: 16px; }
+  .postcard-game .photo-review.photo-album h3 { font-size: 18px; margin: 0; }
+  .postcard-game .photo-album .postcard-grid {
+    grid-template-columns: repeat(3, min(150px, calc((100dvh - 230px) * 0.75)));
+    justify-content: center;
+    margin: 8px 0;
+  }
+}

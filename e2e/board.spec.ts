@@ -243,3 +243,28 @@ test.describe('returning to the island', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test('late 3D startup preserves a gift and the former operator sees yesterday’s own figures', async ({ page }) => {
+  const post = 'slow-arrival-gift-' + Date.now();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(id => localStorage.setItem('lands:seen-day:t2_former:' + id, '1'), post);
+  await page.route('**/api/init', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.firstVisit = false;
+    data.daily = { amount: 600, streak: 2 };
+    data.economy.ownerNet.t2_former = { today: 0, yesterday: 4594, visitorsYesterday: 661, salesYesterday: 458, revenue: 0, costs: 0 };
+    await route.fulfill({ response, json: data });
+  });
+  await page.route(/IslandCanvas[^/]*\.(tsx|js)(?:\?|$)/, async route => {
+    await new Promise(resolve => setTimeout(resolve, 8000));
+    await route.continue();
+  });
+  await page.goto('/game.html?user=former&quality=medium&post=' + post);
+  const card = page.getByTestId('day-card');
+  await expect(card).toBeVisible({ timeout: 25_000 });
+  await expect(card.locator('.day-card__facts')).toContainText('661');
+  await expect(card.locator('.day-card__facts')).toContainText('458');
+  await expect(card.getByTestId('daily-gift')).toContainText('+600');
+  await expect(card.getByTestId('daily-gift')).toHaveCount(0, { timeout: 10_000 });
+});

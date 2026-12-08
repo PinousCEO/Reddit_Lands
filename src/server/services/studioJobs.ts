@@ -1,4 +1,4 @@
-import type { ApiError, StudioJobDTO, StudioSite } from '../../shared/api/contracts';
+import type { ApiError, StudioBacklogDTO, StudioJobDTO, StudioQueuedOrderDTO, StudioSite } from '../../shared/api/contracts';
 import { cleanLot, fitDesignToLot } from '../../shared/assets/custom';
 import { pricedDesignFootprint } from '../../shared/economy/benchmarks';
 import { EDIT_MARGIN } from '../../shared/world/editor';
@@ -7,7 +7,7 @@ import type { Purpose } from '../../shared/assets/purpose';
 import { ornamentRemakeId } from '../../shared/assets/ornamentCorrection';
 import type { KeyValueStore } from '../ports/kv';
 import { DesignProviderError, type AssetGenerator, type DesignReview, type PaymentProvider } from '../ports/providers';
-import { canReview, checkDesignFunds, designPurpose, freeDesignAt, generateDesign, issueDesign, loadAssets, quoteDesign, quoteOrnamentCorrection, recoverFittedDesign, reviewDesign, reviewMismatch, reviewUnavailable, revisedPurpose, type Designer, type DesignOrder } from './marketService';
+import { canReview, checkDesignFunds, designCharge, designPurpose, freeDesignAt, generateDesign, issueDesign, loadAssets, quoteDesign, quoteOrnamentCorrection, recoverFittedDesign, reviewDesign, reviewMismatch, reviewUnavailable, revisedPurpose, type Designer, type DesignOrder } from './marketService';
 import { hiddenAmong, maskAssets } from './moderationService';
 import { getOrCreateIsland } from './islandService';
 
@@ -20,6 +20,8 @@ type Job = {
   /** Geometry guidance carried across a player-initiated retry. */
   lastFeedback?: string;
   site?: StudioSite;
+  /** When the design was issued: the waiting line is handed to the server only after the bench has been idle a while. */
+  readyAt?: number;
 };
 type Options = {
   kv: KeyValueStore; generator: AssetGenerator; payment: PaymentProvider; now: () => number;
@@ -40,6 +42,32 @@ const readJob = (raw?: string): Job | undefined => {
   return job;
 };
 const readPending = (raw?: string): string[] => raw ? JSON.parse(raw) as string[] : [];
+
+/**
+ * Orders waiting behind the one on the bench. They live on the server, so the line keeps moving with the
+ * game closed and shows up on any device: when a design is issued, the next waiting order starts by itself.
+ * Each one keeps the request ID the player's browser chose, so a browser that sends it too gets the same job.
+ */
+export const STUDIO_BACKLOG_MAX = 5;
+type BacklogOrder = StudioQueuedOrderDTO & { user: Designer; postId: string | null };
+const backlogKey = (userId: string) => 'studio:backlog:' + userId;
+/**
+ * While the player's game is open it sends the next order itself within a couple of seconds of a design being
+ * issued, and a cancelled order never leaves it. The server steps in only when nothing came for this long:
+ * the game is closed. So a cancel made in the game always holds.
+ */
+export const STUDIO_HANDOVER_MS = 20_000;
+const nextPrefix = 'studio:next:';
+export const studioNextKey = (userId: string) => nextPrefix + encodeURIComponent(userId);
+/** Orders the server started on its own, until the player's game has heard about them. */
+const startedKey = (userId: string) => 'studio:autostarted:' + userId;
+const readList = <T>(raw?: string): T[] => {
+  try { const value = raw ? JSON.parse(raw) as unknown : []; return Array.isArray(value) ? value as T[] : []; } catch { return []; }
+};
+const queuedOrder = (o: BacklogOrder): StudioQueuedOrderDTO => ({
+  id: o.id, prompt: o.prompt, createdAt: o.createdAt, body: o.body,
+  ...(o.daily !== undefined && { daily: o.daily }), ...(o.price !== undefined && { price: o.price }), ...(o.site && { site: o.site }),
+});
 const active = (job: Job) => job.status === 'queued' || job.status === 'generating';
 const retryable = (job: Job) => job.status === 'failed' && job.error?.code === 'generation_failed';
 const orderInput = (order: DesignOrder) => JSON.stringify([order.prompt, order.category, order.name, order.lot, order.daily, order.correctedFrom]);
@@ -180,6 +208,7 @@ export const createStudioJobs = ({ kv, generator, payment, now, schedule, pendin
   };
 
   const run = async (key: string): Promise<void> => {
+    if (key.startsWith(nextPrefix)) { await startNext(decodeURIComponent(key.slice(nextPrefix.length))); return; }
     const raw = await kv.get(key);
     const job = readJob(raw);
     if (!job || !active(job)) { await forget(key); return; }
@@ -241,13 +270,19 @@ export const createStudioJobs = ({ kv, generator, payment, now, schedule, pendin
         }
       }
       if (job.order.correctedFrom) asset.correctedFrom = job.order.correctedFrom;
+      // The receipt keeps what was really charged: a piece made smaller than its lot costs what its own size costs.
+      const order = { ...job.order, price: await designCharge(kv, job.order, asset) };
       const ready: Job = {
-        ...leased, candidate: undefined, revisionBase: undefined, correction: undefined, lastFeedback: undefined,
-        status: 'ready', assetId: asset.id, leaseUntil: 0,
+        ...leased, order, candidate: undefined, revisionBase: undefined, correction: undefined, lastFeedback: undefined,
+        status: 'ready', assetId: asset.id, leaseUntil: 0, readyAt: now(),
       };
-      const result = await issueDesign(kv, payment, job.user.id, job.order, asset, now(), { key, running, completed: JSON.stringify(ready) });
+      const result = await issueDesign(kv, payment, job.user.id, order, asset, now(), { key, running, completed: JSON.stringify(ready) });
       if (!result.ok) await fail(running, result.code, result.message);
-      else await forget(key);
+      else {
+        await forget(key);
+        // The bench is free. If the player's game does not send the next waiting order itself, the server will.
+        if (await kv.get(backlogKey(job.user.id))) await dispatch(studioNextKey(job.user.id), STUDIO_HANDOVER_MS);
+      }
     } catch (error) {
       console.error('Studio design worker failed', error);
       if (error instanceof DesignProviderError && error.retryable && leased.attempt < 2) {
@@ -274,6 +309,89 @@ export const createStudioJobs = ({ kv, generator, payment, now, schedule, pendin
       }
     }
   };
-  return { enqueue, get, run, recover };
+  /** Replaces the player's waiting line with what their game shows; orders that already became jobs drop out. */
+  const saveBacklog = async (user: Designer, input: Record<string, unknown>, postId: string | null): Promise<StudioBacklogDTO | ApiError> => {
+    const list = input.orders;
+    if (!Array.isArray(list) || list.length > STUDIO_BACKLOG_MAX) return problem('bad_request', 'Send up to ' + STUDIO_BACKLOG_MAX + ' waiting designs.');
+    const orders: BacklogOrder[] = [];
+    for (const raw of list as Partial<StudioQueuedOrderDTO>[]) {
+      if (!raw || !validId(raw.id) || typeof raw.body !== 'string' || raw.body.length > 4000) return problem('bad_request', 'Invalid waiting design.');
+      let body: Record<string, unknown>;
+      try { body = JSON.parse(raw.body) as Record<string, unknown>; } catch { return problem('bad_request', 'Invalid waiting design.'); }
+      if (!body || typeof body !== 'object' || body.requestId !== raw.id || typeof body.prompt !== 'string' ||
+          body.retryOf !== undefined || body.remakeOrnament !== undefined) return problem('bad_request', 'Invalid waiting design.');
+      if (orders.some(o => o.id === raw.id)) continue;
+      const site = body.site && typeof body.site === 'object' ? body.site as StudioSite : undefined;
+      orders.push({
+        id: raw.id, prompt: body.prompt.slice(0, 400), body: raw.body, user, postId,
+        createdAt: typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : now(),
+        ...(typeof raw.daily === 'boolean' && { daily: raw.daily }),
+        ...(typeof raw.price === 'number' && Number.isFinite(raw.price) && raw.price >= 0 && { price: Math.round(raw.price) }),
+        ...(site && { site }),
+      });
+    }
+    const made = orders.length ? await kv.getMany(orders.map(o => jobKey(user.id, o.id))) : [];
+    const waiting = orders.filter((_, i) => !made[i]);
+    if (waiting.length) await kv.set(backlogKey(user.id), JSON.stringify(waiting));
+    else await kv.del(backlogKey(user.id));
+    // Saving never starts anything: the player's game sends the next order itself while it is open, and the
+    // server takes over only when a design is issued (see run), so the two can never start different orders.
+    return backlog(user.id);
+  };
+
+  const backlog = async (userId: string): Promise<StudioBacklogDTO> => {
+    const [rawOrders, rawStarted] = await kv.getMany([backlogKey(userId), startedKey(userId)]);
+    const started = (await Promise.all(readList<string>(rawStarted).map(id => get(userId, id)))).filter((j): j is StudioJobDTO => !!j);
+    return { orders: readList<BacklogOrder>(rawOrders).map(queuedOrder), started };
+  };
+
+  /** The player's game has taken in these server-started orders. */
+  const acknowledge = async (userId: string, ids: unknown): Promise<void> => {
+    if (!Array.isArray(ids)) return;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const raw = await kv.get(startedKey(userId));
+      const rest = readList<string>(raw).filter(id => !ids.includes(id));
+      if (await kv.compareAndSet({ [startedKey(userId)]: raw }, rest.length ? { [startedKey(userId)]: JSON.stringify(rest) } : {}, rest.length ? [] : [startedKey(userId)])) return;
+    }
+  };
+
+  /**
+   * Starts the first waiting order if nothing is being made. A failed design holds the line until the player
+   * retries it or puts it away, exactly as in their game; an order that cannot start (Gold, daily pass) waits
+   * at the front for the player to see why.
+   */
+  const startNext = async (userId: string): Promise<void> => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const [raw, latest] = await kv.getMany([backlogKey(userId), latestKey(userId)]);
+      const waiting = readList<BacklogOrder>(raw);
+      if (!waiting.length) return;
+      const current = latest ? readJob(await kv.get(latest)) : undefined;
+      if (current && current.status !== 'ready') return;
+      const idle = current?.readyAt === undefined ? STUDIO_HANDOVER_MS : now() - current.readyAt;
+      if (idle < STUDIO_HANDOVER_MS) { await dispatch(studioNextKey(userId), STUDIO_HANDOVER_MS - idle + 50); return; }
+      const [next, ...rest] = waiting;
+      if (!await kv.compareAndSet({ [backlogKey(userId)]: raw }, rest.length ? { [backlogKey(userId)]: JSON.stringify(rest) } : {}, rest.length ? [] : [backlogKey(userId)])) continue;
+      // The player's own game may have sent it already: then it is that job, and the next one waits for it.
+      if (await kv.get(jobKey(userId, next.id))) continue;
+      let input: Record<string, unknown>;
+      try { input = JSON.parse(next.body) as Record<string, unknown>; } catch { continue; }
+      const job = await enqueue(next.user, input, next.postId);
+      if (job.status === 'error') {
+        for (let back = 0; back < 6; back++) {
+          const current = await kv.get(backlogKey(userId));
+          const line = readList<BacklogOrder>(current).filter(o => o.id !== next.id);
+          if (await kv.compareAndSet({ [backlogKey(userId)]: current }, { [backlogKey(userId)]: JSON.stringify([next, ...line].slice(0, STUDIO_BACKLOG_MAX)) })) break;
+        }
+        return;
+      }
+      for (let note = 0; note < 6; note++) {
+        const rawStarted = await kv.get(startedKey(userId));
+        const ids = [...readList<string>(rawStarted).filter(id => id !== next.id), next.id].slice(-10);
+        if (await kv.compareAndSet({ [startedKey(userId)]: rawStarted }, { [startedKey(userId)]: JSON.stringify(ids) })) break;
+      }
+      return;
+    }
+  };
+  return { enqueue, get, run, recover, saveBacklog, backlog, acknowledge };
 };
 export type StudioJobs = ReturnType<typeof createStudioJobs>;

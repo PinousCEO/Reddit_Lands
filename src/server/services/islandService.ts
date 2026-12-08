@@ -2,6 +2,7 @@ import type { IslandDTO, SaveIslandRequest } from '../../shared/api/contracts';
 import { GAME_CONFIG } from '../../shared/config/gameConfig';
 import { hashString } from '../../shared/core/rng';
 import { generateIsland } from '../../shared/world/islandGenerator';
+import { chooseFishingCourt } from '../../shared/world/fishingCourt';
 import { islandNameFor } from '../../shared/world/islandNames';
 import { editCost, validateEdit } from '../../shared/world/editor';
 import type { PlacedObject } from '../../shared/world/islandGenerator';
@@ -66,17 +67,34 @@ export const loadIsland = async (kv: KeyValueStore, postId: string): Promise<Isl
  * concurrent first visits: creation is deterministic from the post id and
  * written with set-if-absent, and the stored copy is always the one returned.
  */
+async function reserveCourt(kv: KeyValueStore, island: IslandDTO): Promise<IslandDTO> {
+  const key = islandKey(island.id);
+  const offshore = (live: IslandDTO) => {
+    const saved = live.grid.fishingCourt, site = chooseFishingCourt(live);
+    return saved && saved.x0 === site.x0 && saved.y0 === site.y0 && saved.w === site.w && saved.d === site.d;
+  };
+  if (offshore(island)) return island;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const raw = await kv.get(key);
+    if (!raw) throw Error('Island disappeared during fishing monument placement');
+    const live: IslandDTO = JSON.parse(raw);
+    if (offshore(live)) return live;
+    const next = { ...live, revision: live.revision + (live.grid.fishingCourt ? 1 : 0), grid: { ...live.grid, fishingCourt: chooseFishingCourt(live) } };
+    if (await kv.compareAndSet({ [key]: raw }, { [key]: JSON.stringify(next) })) return next;
+  }
+  throw Error('Island changed during fishing monument placement');
+}
 export const getOrCreateIsland = async (kv: KeyValueStore, postId: string, now: number): Promise<IslandDTO> => {
   const existing = await loadIsland(kv, postId);
-  if (existing) return existing;
+  if (existing) return reserveCourt(kv,existing);
   const fresh = createIsland(postId, now, await kv.get(islandNameKey(postId)));
   const wrote = await kv.setIfAbsent(islandKey(postId), JSON.stringify(fresh));
   if (wrote) await kv.incrBy(ISLAND_COUNT_KEY, 1);
   const stored = await loadIsland(kv, postId);
-  if (stored) return stored;
+  if (stored) return reserveCourt(kv,stored);
   // The stored value was unreadable (corrupt): replace it with a fresh island.
   await kv.set(islandKey(postId), JSON.stringify(fresh));
-  return fresh;
+  return reserveCourt(kv,fresh);
 };
 
 export type EditPlan =
@@ -109,7 +127,7 @@ export const planIslandEdit = (current: IslandDTO, body: unknown, userId: string
   let grid: TerrainGrid;
   try {
     if (!req.grid || typeof req.grid !== 'object' || typeof req.grid.t !== 'string') throw new Error('grid');
-    grid = decodeGrid({ w: req.grid.w, h: req.grid.h, t: req.grid.t });
+    grid = decodeGrid({ w: req.grid.w, h: req.grid.h, t: req.grid.t, fishingCourt: current.grid.fishingCourt });
   } catch {
     return { ok: false, code: 'bad_request', details: ['invalid terrain'] };
   }
@@ -131,6 +149,12 @@ export const planIslandEdit = (current: IslandDTO, body: unknown, userId: string
   // What another player built may not be moved, changed or removed.
   const submitted = new Map(objects.map((o) => [o.id, o]));
   for (const before of current.objects) {
+    if (current.rental?.objectId === before.id) {
+      const retained = submitted.get(before.id);
+      if (!retained || retained.assetId !== before.assetId || retained.x !== before.x || retained.z !== before.z ||
+        retained.rot !== before.rot || retained.scale !== before.scale)
+        return { ok:false,code:'forbidden',details:['This lodge is reserved for daily rentals.'] };
+    }
     const owner = before.owner ?? before.sale?.sellerId;
     if (!owner || owner === userId) continue;
     const now = submitted.get(before.id);
@@ -187,7 +211,7 @@ export const planLandPurchase = (current: IslandDTO, body: unknown, user: { id: 
   const n = (v: unknown): number => (typeof v === 'number' ? v : NaN);
   const rect = { x0: n(b.x0), y0: n(b.y0), w: n(b.w), d: n(b.d) };
   const claims = current.claims ?? [];
-  const check = canClaim(current.grid.w, current.objects, claims, rect, user.id);
+  const check = canClaim(current.grid.w, current.objects, claims, rect, user.id, current.grid.fishingCourt);
   if (!check.ok) return { ok: false, code: check.reason === 'size' ? 'bad_request' : 'forbidden', message: LAND_MESSAGES[check.reason] };
   // Where the marked rectangle runs over land this player already has, only the rest is added (as one or more pieces).
   const added: Claim[] = newLandIn(claims, user.id, rect).map((piece, i) => ({ id: `c${claims.length + 1 + i}_${current.revision}`, owner: user.id, ownerName: user.name, ...piece }));

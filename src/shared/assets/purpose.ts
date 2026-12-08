@@ -2,6 +2,7 @@ import { BENCHMARKS } from '../economy/benchmarks';
 import { DISTRICT_RULES } from '../economy/districtRules';
 import type { AssetDef } from './catalog';
 import { ornamentSubject } from './ornament';
+import { coastalPurpose, coastalSubject, type CoastalUse } from './coastalPurpose';
 
 /**
  * What a player-made thing is. The player only describes it; the generator's
@@ -13,15 +14,17 @@ import { ornamentSubject } from './ornament';
 export type DesignCategory = 'building' | 'nature' | 'decor' | 'landmark';
 export const COMMUNITY_KINDS = ['housing', 'school', 'health', 'civic'] as const;
 export type CommunityKind = (typeof COMMUNITY_KINDS)[number];
-export type Purpose = { category: DesignCategory; community?: CommunityKind };
+export type Purpose = { category: DesignCategory; community?: CommunityKind; coastalUse?: CoastalUse };
 
 const CATEGORIES: readonly DesignCategory[] = ['building', 'nature', 'decor', 'landmark'];
 /** Accepts a model's proposal only if it is one of the known kinds. */
 export const cleanPurpose = (raw: unknown): Purpose | undefined => {
   if (!raw || typeof raw !== 'object') return undefined;
-  const v = raw as { category?: unknown; community?: unknown };
+  const v = raw as { category?: unknown; community?: unknown; coastalUse?: unknown };
   if (!(CATEGORIES as readonly unknown[]).includes(v.category)) return undefined;
   const category = v.category as DesignCategory;
+  if (v.coastalUse === 'fishery' || v.coastalUse === 'lodging' || v.coastalUse === 'sculpture')
+    return coastalPurpose(v.coastalUse);
   const community = (COMMUNITY_KINDS as readonly unknown[]).includes(v.community) ? (v.community as CommunityKind) : undefined;
   return category === 'building' && community ? { category, community } : { category };
 };
@@ -54,6 +57,8 @@ export const guessPurpose = (prompt: string, _footprint?: readonly number[]): Pu
   const t = prompt.toLowerCase();
   const ornament = ornamentSubject(t);
   if (ornament) return { category: ornament === 'item' ? 'decor' : 'building' };
+  const coast = coastalSubject(t);
+  if (coast) return coastalPurpose(coast);
   // Something made to advertise a place is not the place: "a promo board for our shop" is a board.
   if (has(t, /\b(sign|signs|signboard|signpost|billboard|banner|poster|placard|flyer|advert|advertisement|ad|promo|promotion|noticeboard)\b|간판|입간판|현수막|홍보|광고|포스터|배너|전단|안내판|표지판|팻말/u)) {
     return { category: has(t, /\b(giant|grand|huge)\b|거대/u) ? 'landmark' : 'decor' };

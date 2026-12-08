@@ -10,7 +10,7 @@ import './welcome.css';
 const steps = [
   { scene: 'claim', title: 'welcome.claim.title', body: 'welcome.claim.body', icon: IconGrid, tool: 'edit.tool.land' },
   { scene: 'build', title: 'welcome.build.title', body: 'welcome.build.body', icon: IconHammer, tool: 'edit.tool.objects' },
-  { scene: 'shop', title: 'welcome.shop.title', body: 'welcome.shop.body', icon: IconShop, tool: 'act.open' },
+  { scene: 'shop', title: 'welcome.shop.title', body: 'welcome.shop.body', icon: IconShop, tool: 'act.prices' },
 ] as const;
 
 type Step = typeof steps[number];

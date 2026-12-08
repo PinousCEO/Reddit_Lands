@@ -19,7 +19,7 @@ export const createMockGenerator = (): AssetGenerator => ({
   classify: async (prompt, footprint) => guessPurpose(prompt, footprint),
 });
 
-const PURPOSE_SYSTEM = `You sort what a player wants to build in a cozy island town game. Output one JSON object: { "category": string, "community": string }.
+const PURPOSE_SYSTEM = `You sort what a player wants to build in a cozy island town game. Return the category, community role and actual waterborne use in the specified JSON schema.
 
 "category" is exactly one of:
 - building: a house-like structure with walls and a roof that people go into (a shop, cafe, school, home, hospital, museum, inn, town hall, vending machine).
@@ -41,8 +41,10 @@ const PURPOSE_SCHEMA = {
   properties: {
     category: { type: 'string', enum: ['building', 'landmark', 'decor', 'nature'] },
     community: { type: 'string', enum: [...COMMUNITY_KINDS, 'none'] },
+    coastalUse: { type: 'string', enum: ['fishery', 'lodging', 'sculpture', 'none'],
+      description: 'Actual waterborne use: fishery for an aquaculture pen, lodging for overnight accommodation standing on water, sculpture for public art installed in the water. Use none for dry-land venues, boats, ports and ocean-themed objects on land.' },
   },
-  required: ['category', 'community'],
+  required: ['category', 'community', 'coastalUse'],
   additionalProperties: false,
 };
 

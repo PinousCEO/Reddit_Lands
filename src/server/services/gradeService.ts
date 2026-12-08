@@ -42,7 +42,8 @@ export const noteShopSales = async (kv: KeyValueStore, postId: string, economy: 
   const gauges = new Map<string, GradeRecord>();
   shops.forEach((p, i) => {
     const before = parse(stored[i]);
-    const after = countSales(before, economy.day, p.salesToday, p.salesYesterday);
+    // The gauge belongs to the building: it counts the place's whole day, whoever ran it, and survives a sale.
+    const after = countSales(before, economy.day, p.placeSalesToday, p.placeSalesYesterday);
     gauges.set(p.objectId, after);
     const next = JSON.stringify(after);
     if (next !== stored[i]) {

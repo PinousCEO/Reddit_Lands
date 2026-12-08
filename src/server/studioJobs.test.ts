@@ -7,7 +7,7 @@ import { createApi } from './app';
 import { createMemoryKv } from './adapters/memoryKv';
 import { createMockGenerator, createSandboxGold } from './adapters/providers';
 import { DesignProviderError, type AssetGenerator, type DesignReview } from './ports/providers';
-import { createStudioJobs } from './services/studioJobs';
+import { createStudioJobs, STUDIO_HANDOVER_MS, studioNextKey } from './services/studioJobs';
 import { ownedAssetIds } from './services/marketService';
 
 const request = { requestId: 'test_123456', prompt: 'a pink flower pot', footprint: [2, 2] };
@@ -197,7 +197,8 @@ describe('durable Studio design jobs', () => {
     for (let i = 0; i < 3; i++) await f.jobs.run(key);
     expect(generate).toHaveBeenLastCalledWith(input.prompt, input.category, request.footprint, feedback, rejectedModel);
     const ready = (await (await f.get()).json()).job as StudioJobDTO;
-    const charged = daily ? 0 : designGold(input.prompt, request.footprint);
+    // A sign is fitted to its shape: it pays for the ground it takes, never more than the 2 x 2 quote.
+    const charged = daily ? 0 : Math.min(designGold(input.prompt, request.footprint), designGold(input.prompt, ready.result!.asset.footprint));
     expect(ready).toMatchObject({ status: 'ready', result: { charged, asset: { name: input.name } } });
     expect((await (await f.submit(retry)).json()).job).toEqual(ready);
     expect(await f.kv.get(key)).not.toContain('"revisionBase"');
@@ -347,6 +348,85 @@ describe('durable Studio design jobs', () => {
     expect((await (await f.get()).json()).job.result.asset.hidden).toBe(true);
   });
 
+  it('keeps waiting orders on the server and starts the next one itself when a design is issued, with the game closed', async () => {
+    const f = fixture();
+    const order = (id: string, prompt: string) => ({ id, prompt, createdAt: 1, price: 10, body: JSON.stringify({ requestId: id, prompt, footprint: [1, 1] }) });
+    const line = (orders: unknown[]) => f.api.request('/assets/backlog', { method: 'POST', headers: { user: user.id, 'content-type': 'application/json' }, body: JSON.stringify({ orders }) });
+    const read = async () => await (await f.api.request('/assets/backlog', { headers: { user: user.id } })).json();
+    const keyOf = (id: string) => 'studio:job:' + encodeURIComponent(user.id) + ':' + id;
+    const finish = async (id: string) => { for (let i = 0; i < 4; i++) await f.jobs.run(keyOf(id)); };
+    const started = () => [...new Set(f.scheduled)];
+    expect((await f.submit({ requestId: 'first_123456', prompt: 'a stone lantern', footprint: [1, 1] })).status).toBe(202);
+    // Two more ordered while the first is being made; then the player closes the game.
+    expect((await line([order('second_123456', 'a wooden bench'), order('third_1234567', 'a flower box')])).status).toBe(200);
+    expect((await read()).orders.map((o: { id: string }) => o.id)).toEqual(['second_123456', 'third_1234567']);
+    expect((await f.api.request('/assets/backlog', { headers: { user: 't2_guest' } }).then(r => r.json())).orders).toEqual([]);
+    await finish('first_123456');
+    // An open game sends the next order itself within seconds, so the server leaves the line alone for a while...
+    expect(started()).toEqual([keyOf('first_123456'), studioNextKey(user.id)]);
+    f.clock.time += STUDIO_HANDOVER_MS / 2;
+    await f.jobs.run(studioNextKey(user.id));
+    expect((await f.jobs.get(user.id))?.id).toBe('first_123456');
+    // ...and once nothing has come for that long, the game is closed: the server starts the second order itself.
+    f.clock.time += STUDIO_HANDOVER_MS / 2;
+    await f.jobs.run(studioNextKey(user.id));
+    expect(started()).toEqual([keyOf('first_123456'), studioNextKey(user.id), keyOf('second_123456')]);
+    expect((await f.jobs.get(user.id))?.id).toBe('second_123456');
+    expect((await read()).orders.map((o: { id: string }) => o.id)).toEqual(['third_1234567']);
+    await finish('second_123456');
+    f.clock.time += STUDIO_HANDOVER_MS;
+    await f.jobs.run(studioNextKey(user.id));
+    await finish('third_1234567');
+    const back = await read();
+    expect(back.orders).toEqual([]);
+    expect(back.started.map((j: StudioJobDTO) => [j.id, j.status])).toEqual([['second_123456', 'ready'], ['third_1234567', 'ready']]);
+    // A game that still holds the old line and sends the second order gets the same finished job: no second charge.
+    const balance = await f.payment.balance(user.id);
+    const again = await f.submit({ requestId: 'second_123456', prompt: 'a wooden bench', footprint: [1, 1] });
+    expect((await again.json()).job).toMatchObject({ id: 'second_123456', status: 'ready' });
+    expect(await f.payment.balance(user.id)).toBe(balance);
+    expect(await ownedAssetIds(f.kv, user.id)).toHaveLength(3);
+    // Once the game has announced them, they are not announced again.
+    await f.api.request('/assets/backlog/seen', { method: 'POST', headers: { user: user.id, 'content-type': 'application/json' }, body: JSON.stringify({ ids: ['second_123456', 'third_1234567'] }) });
+    expect((await read()).started).toEqual([]);
+  });
+
+  it('keeps an order it cannot pay for at the front of the line instead of starting or dropping it', async () => {
+    const f = fixture();
+    const first = { requestId: 'first_123456', prompt: 'a stone lantern', footprint: [1, 1] };
+    await f.submit(first);
+    await f.api.request('/assets/backlog', { method: 'POST', headers: { user: user.id, 'content-type': 'application/json' },
+      body: JSON.stringify({ orders: [{ id: 'second_123456', prompt: 'a wooden bench', createdAt: 1, body: JSON.stringify({ requestId: 'second_123456', prompt: 'a wooden bench', footprint: [1, 1] }) }] }) });
+    // Spend everything but the first design's price elsewhere.
+    await f.payment.charge(user.id, (await f.payment.balance(user.id)) - designGold(first.prompt, first.footprint));
+    for (let i = 0; i < 4; i++) await f.jobs.run(f.scheduled[0]);
+    expect(await f.jobs.get(user.id)).toMatchObject({ id: 'first_123456', status: 'ready' });
+    expect(await f.payment.balance(user.id)).toBe(0);
+    f.clock.time += STUDIO_HANDOVER_MS;
+    await f.jobs.run(studioNextKey(user.id));
+    expect(await f.jobs.get(user.id)).toMatchObject({ id: 'first_123456', status: 'ready' });
+    const line = await (await f.api.request('/assets/backlog', { headers: { user: user.id } })).json();
+    expect(line.orders.map((o: { id: string }) => o.id)).toEqual(['second_123456']);
+    expect(line.started).toEqual([]);
+  });
+
+  it('holds the waiting line behind a failed design and refuses malformed lines', async () => {
+    const generate = vi.fn<AssetGenerator['generate']>().mockRejectedValue(new Error('rejected design'));
+    const f = fixture({ ...createMockGenerator(), generate });
+    const order = (id: string, prompt: string, footprint = [1, 1]) => ({ id, prompt, createdAt: 1, body: JSON.stringify({ requestId: id, prompt, footprint }) });
+    const line = (orders: unknown[]) => f.api.request('/assets/backlog', { method: 'POST', headers: { user: user.id, 'content-type': 'application/json' }, body: JSON.stringify({ orders }) });
+    await f.submit({ requestId: 'first_123456', prompt: 'a stone lantern', footprint: [1, 1] });
+    await line([order('second_123456', 'a wooden bench')]);
+    for (let i = 0; i < 4; i++) await f.jobs.run(f.scheduled[0]);
+    expect((await f.jobs.get(user.id))?.status).toBe('failed');
+    expect(new Set(f.scheduled).size).toBe(1);
+    expect((await (await f.api.request('/assets/backlog', { headers: { user: user.id } })).json()).orders).toHaveLength(1);
+    // Invalid lines are refused whole.
+    expect((await line([{ id: 'bad', body: '{}' }])).status).toBe(400);
+    expect((await line([order('retry_1234567', 'x'), order('retry_1234567', 'x')].map(o => ({ ...o, body: JSON.stringify({ requestId: o.id, prompt: 'x', retryOf: o.id }) })))).status).toBe(400);
+    expect((await line(Array.from({ length: 6 }, (_, i) => order('many_12345' + i, 'a bench')))).status).toBe(400);
+  });
+
   it('keeps Gold and the daily pass on failure and makes no generation call if the player already lacks funds', async () => {
     const generate = vi.fn(async () => { throw new Error('rejected design'); });
     const f = fixture({ ...createMockGenerator(), generate });
@@ -412,5 +492,25 @@ describe('durable Studio design jobs', () => {
     const recoveredCount = f.scheduled.length;
     await fresh.recover();
     expect(f.scheduled).toHaveLength(recoveredCount);
+  });
+  it('charges what the issued piece measures when it comes out smaller than the ordered lot, never the bigger quote', async () => {
+    const f = fixture();
+    const order = { requestId: 'small_piece', prompt: 'a sign', category: 'decor', footprint: [2, 2] };
+    expect((await f.submit(order)).status).toBe(202);
+    for (let i = 0; i < 4; i++) await f.jobs.run(f.scheduled[0]);
+    const job = await f.jobs.get(user.id);
+    expect(job?.status).toBe('ready');
+    const made = job!.result!.asset.footprint;
+    expect(made[0] * made[1]).toBeLessThan(4);
+    const charged = designGold(order.prompt, made);
+    expect(charged).toBeLessThan(designGold(order.prompt, [2, 2]));
+    expect(job!.result!.charged).toBe(charged);
+    expect(await f.payment.balance(user.id)).toBe(100 - charged);
+    // The synchronous route charges the same way.
+    const res = await f.api.request('/assets/create', { method: 'POST', headers: { user: user.id, 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: order.prompt, category: 'decor', footprint: [2, 2] }) });
+    const body = await res.json() as { charged: number; asset: { footprint: [number, number] } };
+    expect(body.charged).toBe(designGold(order.prompt, body.asset.footprint));
+    expect(await f.payment.balance(user.id)).toBe(100 - charged - body.charged);
   });
 });

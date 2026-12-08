@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { IslandDTO, PlaceDTO } from '../../shared/api/contracts';
+import type { IslandChampionDTO, IslandDTO, PlaceDTO } from '../../shared/api/contracts';
 import { getBuiltinAsset } from '../../shared/assets/catalog';
+import { residentName } from '../../shared/economy/residentProfile';
 import { chatterLine, neighborExchange, type ChatPlace } from '../../shared/economy/chatter';
 import { watchHudBounds } from './hudBounds';
 import { onIslandFrame } from '../frame';
@@ -24,7 +25,8 @@ const REACH = 2.8;
 const nearCounter = (person: { x: number; z: number }, counter?: { x: number; z: number }): boolean =>
   !counter || Math.hypot(person.x - counter.x, person.z - counter.z) <= 1;
 
-const toChatPlace = (p: PlaceDTO): ChatPlace => ({
+const toChatPlace = (p: PlaceDTO, champions: readonly IslandChampionDTO[] = []): ChatPlace => ({
+  crown: p.crown?.flatMap(game => champions.filter(c => c.game === game).map(c => ({ game, detail: c.detail }))),
   label: p.label ?? p.name,
   licensed: p.licensed,
   isNew: p.isNew,
@@ -67,7 +69,7 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
       const alive = current.filter((b) => b.until > now);
       const buying = useGame.getState().buyerSays.filter((b) => {
         const person = people[b.resident];
-        return b.until > now && person && nearCounter(person, b.counter) && engine?.screenAtTile(person.x, person.z, 0.78);
+        return b.until > now && person && person.visible !== false && nearCounter(person, b.counter) && engine?.screenAtTile(person.x, person.z, 0.78);
       });
       const nextLine = (): Bubble | null => {
         const limit = window.innerWidth < 600 ? 1 : BUBBLES;
@@ -84,6 +86,7 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
         const start = canReply ? response.to : (turn.current * 7 + Math.floor(Math.random() * people.length)) % people.length;
         for (let n = 0; n < people.length; n++) {
           const c = (start + n) % people.length;
+          if (people[c].visible === false) continue;
           if (speaking.some((b) => b.resident === c)) continue;
           const at = engine?.screenAtTile(people[c].x, people[c].z, 0.78);
           if (!at || at.x < 110 || at.x > window.innerWidth - 110 || at.y < 120 || at.y > window.innerHeight - 110) continue;
@@ -96,8 +99,9 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
         const all = placesRef.current ?? [];
         const objects = islandRef.current.objects;
         // The place they are headed for or standing at; else the nearest building within a few tiles.
-        let place = who.goal && who.mode !== 'walk' ? all.find((p) => p.objectId === who.goal) : undefined;
-        if (!place) {
+        const target = who.mode === 'sit' ? who.likedShop : who.goal;
+        let place = target && who.mode !== 'walk' ? all.find((p) => p.objectId === target) : undefined;
+        if (!place && who.mode !== 'sit') {
           let best = REACH;
           for (const p of all) {
             const o = objects.find((x) => x.id === p.objectId);
@@ -110,13 +114,20 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
           }
         }
         const fallbackName = place ? (getBuiltinAsset(objects.find((x) => x.id === place?.objectId)?.assetId ?? '')?.name ?? place.name) : '';
-        const ctx = { place: place ? { ...toChatPlace(place), label: place.label ?? fallbackName } : null, mode: who.mode as 'idle' | 'walk' | 'queue' | 'watch', hour: islandHour(now) };
+        const ctx = { place: place ? { ...toChatPlace(place, useGame.getState().economy?.champions), label: place.label ?? fallbackName } : null, mode: who.mode, hour: islandHour(now) };
         // Not the very words someone else is saying right now: try a few other lines for this situation.
         let text = chatterLine(ctx, turn.current * 31 + i * 17);
         for (let k = 1; k <= 9 && recent.includes(text); k++) text = chatterLine(ctx, turn.current * 31 + i * 17 + k);
-        if (canReply && response.to === i) text = response.text;
+        const activity = who.activity;
+        const shop = activity?.shopId && all.find(p => p.objectId === activity.shopId);
+        const shopName = shop && (shop.label ?? shop.name);
+        if (activity?.kind === 'recommending' && shopName) text = `I keep going back to ${shopName}. Come sometime!`;
+        else if (activity?.kind === 'listening' && shopName) text = `I'll look out for ${shopName}.`;
+        else if (activity?.kind === 'greeting') text = `Hey, ${residentName(islandRef.current.seed, activity.peer).split(' ')[0]}!`;
+        else if (activity?.kind === 'reading' && shopName) text = `${shopName}? Oh, just over there.`;
+        else if (canReply && response.to === i) text = response.text;
         else if (!reply && engine.getZoom() >= NEAR_ZOOM && turn.current % 3 === 1) {
-          const other = people.findIndex((p, j) => j !== i && p.mode !== 'walk' && who.mode !== 'walk' &&
+          const other = people.findIndex((p, j) => j !== i && !p.activity && p.visible !== false && p.mode !== 'walk' && who.mode !== 'walk' &&
             !speaking.some((b) => b.resident === j) && Math.hypot(p.x - who.x, p.z - who.z) < 2);
           const [question, answer] = neighborExchange(ctx, turn.current);
           if (other >= 0 && !recent.includes(question)) {
@@ -146,7 +157,14 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
     let wasNear = false;
     const hud = root.current?.parentElement;
     if (!hud) return;
-    const hudBounds = watchHudBounds(hud, true);
+    // HUD controls always win over a bubble. Roof name tags do not: while someone speaks, an ordinary tag under
+    // the bubble fades out and comes back when the bubble is gone. Only the tags that matter most (the day's
+    // winner, your own places, places the selected building reaches) still push a bubble away.
+    const hudBounds = watchHudBounds(hud, false);
+    const ducked = new Set<HTMLElement>();
+    const unduck = (keep: Set<HTMLElement> = new Set()): void => {
+      for (const tag of ducked) if (!keep.has(tag)) { tag.classList.remove('is-ducked'); ducked.delete(tag); }
+    };
     const step = (): void => {
       const engine = window.__engine;
       const el = root.current;
@@ -156,7 +174,7 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
         wasNear = isNear;
         setNear(isNear);
       }
-      if (!el.childElementCount) return;
+      if (!el.childElementCount) return unduck();
       // Rectangles of the bubbles already placed this frame (left, top, right, bottom).
       const now = Date.now();
       const shown: DOMRect[] = [];
@@ -165,7 +183,7 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
       for (const child of children) {
         const who = Number(child.dataset.until) > now ? engine.residentAt(Number(child.dataset.resident)) : null;
         const counter = child.dataset.buyer ? useGame.getState().buyerSays.find(b => b.id === Number(child.dataset.buyer))?.counter : undefined;
-        const pos = who && nearCounter(who, counter) ? engine.screenAtTile(who.x, who.z, 0.78) : null;
+        const pos = who && who.visible !== false && nearCounter(who, counter) ? engine.screenAtTile(who.x, who.z, 0.78) : null;
         if (!pos) {
           child.hidden = true;
           continue;
@@ -175,7 +193,7 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
         child.style.left = `${pos.x}px`;
         child.style.top = `${pos.y}px`;
       }
-      if (children.every(child => child.hidden)) return;
+      if (children.every(child => child.hidden)) return unduck();
       const occupied = new Set<string>();
       const captions = new Set<string>();
       const limit = window.innerWidth < 600 ? 1 : BUBBLES;
@@ -185,10 +203,21 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
         ? (actions.classList.contains('act--compact') ? [actions.getBoundingClientRect()]
           : Array.from(actions.querySelectorAll('.act__btn, small, .act__name, .act__drag'), node => node.getBoundingClientRect()))
         : [];
-      const obstacles = [...bounds, ...controls];
+      const roofTags = Array.from(hud.querySelectorAll<HTMLElement>('.place-tag'))
+        .filter(tag => tag.style.visibility !== 'hidden')
+        .map(tag => ({ tag, box: tag.getBoundingClientRect(), key: tag.dataset.rank === '1' || !!tag.querySelector('.is-mine') || tag.hasAttribute('data-reached') || tag.hasAttribute('data-crown') }))
+        .filter(t => t.box.width > 0 && t.box.height > 0);
+      const obstacles = [...bounds, ...controls, ...roofTags.filter(t => t.key).map(t => t.box)];
       for (const child of children) {
         if (child.hidden) continue;
-        const measured = child.firstElementChild!.getBoundingClientRect();
+        // Near a screen edge the bubble slides sideways to stay whole; its tail keeps pointing at the speaker.
+        const bubble = child.firstElementChild as HTMLElement;
+        const drawn = bubble.getBoundingClientRect();
+        const nudged = parseFloat(bubble.style.getPropertyValue('--nudge')) || 0;
+        const rawLeft = drawn.left - nudged, room = Math.max(0, drawn.width / 2 - 18);
+        const want = Math.max(-room, Math.min(room, rawLeft < 6 ? 6 - rawLeft : rawLeft + drawn.width > window.innerWidth - 6 ? window.innerWidth - 6 - rawLeft - drawn.width : 0));
+        if (Math.abs(want - nudged) > 0.5) bubble.style.setProperty('--nudge', `${Math.round(want)}px`);
+        const measured = new DOMRect(rawLeft + want, drawn.top, drawn.width, drawn.height);
         const reflected = new DOMRect(measured.x, 2 * parseFloat(child.style.top) - measured.bottom, measured.width, measured.height);
         const below = child.classList.contains('is-below');
         const aboveBox = below ? reflected : measured;
@@ -211,10 +240,18 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
           if (isNear && child.dataset.question) heard.current = Number(child.dataset.question);
         }
       }
+      const under = new Set<HTMLElement>();
+      for (const { tag, box, key } of roofTags) {
+        if (key || !shown.some(r => box.left < r.right + 6 && box.right + 6 > r.left && box.top < r.bottom + 6 && box.bottom + 6 > r.top)) continue;
+        under.add(tag);
+        if (!ducked.has(tag)) { tag.classList.add('is-ducked'); ducked.add(tag); }
+      }
+      unduck(under);
     };
     const stop = onIslandFrame(step);
     return () => {
       stop();
+      unduck();
       hudBounds.dispose();
     };
   }, []);
@@ -224,6 +261,7 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
       {buyers.map((b) => (
         <span key={`buy${b.id}`} className={`say say--buyer${b.mine ? ' is-mine' : ''}`} data-resident={b.resident} data-until={b.until} data-buyer={b.id} data-testid="say-buyer">
           <span className="say__bubble" style={{ animationDuration: '6500ms' }}>
+            {near && <small className="say__speaker">{residentName(island.seed,b.resident)}</small>}
             <b className="say__text">{b.text}</b>
           </span>
         </span>
@@ -236,6 +274,7 @@ export const Chatter = ({ island }: { island: IslandDTO }) => {
               <u />
               <u />
             </i>
+            {near && <small className="say__speaker">{residentName(island.seed,b.resident)}</small>}
             <b className="say__text">{b.text}</b>
           </span>
         </span>

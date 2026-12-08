@@ -9,6 +9,7 @@ import { detectQuality } from '../render/quality';
 import { canEditObject, useGame } from '../state/store';
 import { takeVisit } from '../platform/platform';
 import { islandHour } from '../time';
+import { useCoastalFerries } from './useCoastalFerries';
 
 declare global {
   interface Window {
@@ -18,10 +19,10 @@ declare global {
   }
 }
 
-type Props = { island: IslandDTO; interactive: boolean };
+type Props = { island: IslandDTO; interactive: boolean; onReady?: () => void; onGraphicsError?: () => void; onFlyover?: () => void };
 
 /** Owns the WebGL canvas, keeps the engine in sync with UI state and routes editor input. */
-export const IslandCanvas = ({ island, interactive }: Props) => {
+export const IslandCanvas = ({ island, interactive, onReady, onGraphicsError, onFlyover }: Props) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<Engine | null>(null);
   /** Last pointer position over the ground, in tile space. */
@@ -50,16 +51,28 @@ export const IslandCanvas = ({ island, interactive }: Props) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const params = new URLSearchParams(window.location.search);
-    const engine = new Engine(
-      canvas,
-      {
-        quality: interactive ? detectQuality() : 'low',
-        interactive,
-        adaptiveResolution: params.get('adaptive') !== '0',
-        initialMood: useGame.getState().mood,
-      },
-      island.grid.w
-    );
+    let engine: Engine;
+    try {
+      engine = new Engine(
+        canvas,
+        {
+          quality: interactive ? detectQuality() : 'low',
+          interactive,
+          adaptiveResolution: params.get('adaptive') !== '0',
+          initialMood: useGame.getState().mood,
+        },
+        island.grid.w
+      );
+    } catch (error) {
+      if (!onGraphicsError) throw error;
+      onGraphicsError();
+      return;
+    }
+    const lost = (event: Event) => {
+      event.preventDefault();
+      onGraphicsError?.();
+    };
+    canvas.addEventListener('webglcontextlost', lost);
     engine.onSelect = (object, ground) => {
       const game = useGame.getState();
       // A tap on a thing selects that thing: its buttons appear around it. Only a tap on bare, owned ground opens that plot's page.
@@ -71,12 +84,17 @@ export const IslandCanvas = ({ island, interactive }: Props) => {
     window.__engine = engine;
     window.__game = useGame;
     engine.start();
+    const arrivalFrame = requestAnimationFrame(() => onReady?.());
     return () => {
+      cancelAnimationFrame(arrivalFrame);
+      canvas.removeEventListener('webglcontextlost', lost);
       engine.dispose();
       engineRef.current = null;
       delete window.__engine;
     };
-  }, [interactive, island.grid.w]);
+  }, [interactive, island.grid.w, onReady, onGraphicsError]);
+
+  useCoastalFerries(engineRef, island, interactive);
 
   // Rebuild the scene at most once per frame, however fast edits arrive.
   useEffect(() => {
@@ -93,6 +111,10 @@ export const IslandCanvas = ({ island, interactive }: Props) => {
     });
     return () => cancelAnimationFrame(raf);
   }, [scene, stroking]);
+
+  useEffect(() => {
+    if (onFlyover) return engineRef.current?.startFlyover(onFlyover);
+  }, [onFlyover, island.grid.w]);
 
   const arrival = useRef<{ island: string; target: string | null } | null>(null);
   useEffect(() => {
@@ -167,7 +189,7 @@ export const IslandCanvas = ({ island, interactive }: Props) => {
       }
       const tiles: [number, number][] = [];
       for (let y = rect.y0; y < rect.y0 + rect.d; y++) for (let x = rect.x0; x < rect.x0 + rect.w; x++) tiles.push([x, y]);
-      const ok = session.tool === 'claim' ? !!g.island && canClaim(g.island.grid.w, g.island.objects, claims, rect, me).ok : canUseLot(session.state, rect) && owns(rect);
+      const ok = session.tool === 'claim' ? !!g.island && canClaim(g.island.grid.w, g.island.objects, claims, rect, me, g.island.grid.fishingCourt).ok : canUseLot(session.state, rect) && owns(rect);
       engine.setCursorTiles(tiles, ok);
       return;
     }
@@ -183,7 +205,11 @@ export const IslandCanvas = ({ island, interactive }: Props) => {
     const [w, d] = footprintOf(def, session.turns);
     const [x0, y0] = snapOrigin(hover.x, hover.z, w, d);
     const rect = { x0, y0, w, d };
-    const valid = canPlace(session.state, def, rect, session.movingId ?? undefined).ok && owns(rect);
+    const check = canPlace(session.state, def, rect, session.movingId ?? undefined);
+    const valid = check.ok && owns(rect);
+    // A red ghost always says why, in one line under the editor bar.
+    const why = valid ? null : !owns(rect) ? 'not_yours' : check.ok ? null : check.reason ?? 'occupied';
+    if (useGame.getState().placeWhy !== why) useGame.setState({ placeWhy: why });
     const moving = session.movingId ? session.state.objects.find((o) => o.id === session.movingId) : undefined;
     engine.setGhost({ assetId: session.assetId, x: x0 + w / 2, z: y0 + d / 2, rot: (session.turns * Math.PI) / 2, scale: moving?.scale ?? 1, valid });
     const tiles: [number, number][] = [];
@@ -211,26 +237,42 @@ export const IslandCanvas = ({ island, interactive }: Props) => {
     engineRef.current?.setBuildLand(mine, tool === 'lot' || tool === 'terrain' || tool === 'place' || tool === 'hand');
   }, [claims, viewerId, editing, landRules, tool]);
 
-  // Entering build mode brings the camera to the player's land.
-  // The camera stays where the player put it: entering build mode or buying more land never moves it, so the
-  // next plot can be marked anywhere. Only a newcomer's very first piece of land is brought into view.
+  // The populated preview hands visitors a ready-to-build plot on arrival. Frame it on the first edit.
+  const showPreviewPlot = useRef(import.meta.env.MODE === 'harbor');
   const ownedBefore = useRef<number | null>(null);
   useEffect(() => {
     const mine = (claims ?? []).filter((c) => c.owner === viewerId);
-    if (editing && landRules && ownedBefore.current === 0 && mine.length > 0) engineRef.current?.focusLand(mine);
+    if (editing && landRules && mine.length) {
+      if (showPreviewPlot.current) {
+        engineRef.current?.focusLand([mine[0]]);
+        showPreviewPlot.current = false;
+      } else if (ownedBefore.current === 0) engineRef.current?.focusLand(mine);
+    }
     ownedBefore.current = mine.length;
   }, [editing, landRules, viewerId, claims]);
 
-  const population = useGame((s) => s.economy?.population ?? 0);
+  const population = useGame((s) => s.economy?.peoplePresent ?? s.economy?.population ?? 0);
   useEffect(() => {
     engineRef.current?.setPopulation(population);
-  }, [population, island.grid.w]);
+  }, [population, island.grid.w, island.id]);
 
   // Where residents like to go follows the island's real books.
   const places = useGame((s) => s.economy?.places);
   useEffect(() => {
     if (places) engineRef.current?.setPlaces(places);
   }, [places, scene]);
+
+  const rests = useGame((s) => s.economy?.rests);
+  const meeting = useGame((s) => s.economy?.meeting);
+  useEffect(() => {
+    if (editing) return;
+    // setIsland installs edited furniture on the next frame. Replay after its navigation update.
+    const frame = requestAnimationFrame(() => {
+      if (rests) engineRef.current?.setRests(rests);
+      if (meeting) engineRef.current?.setMeeting(meeting);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [rests, meeting, scene, editing]);
 
   // Only an explicit placement celebrates the landing at its chosen spot.
   const studioResult = useGame((s) => s.studioResult);

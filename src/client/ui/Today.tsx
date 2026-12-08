@@ -23,6 +23,7 @@ export const TodayPill = () => {
       <b className="today__count" aria-hidden>{done}/{board.requests.length}</b>
       {next ? <>
         <span className={`ico ico--${REQUEST_ICON[next.id]}`} aria-hidden />
+        <span className="today__verb">{t(`today.short.${next.id}` as MessageKey)}</span>
         <span className="today__bar" aria-hidden><i style={{ width: `${Math.round(Math.min(1, next.progress / Math.max(1, next.target)) * 100)}%` }} /></span>
         <span className="today__num" data-testid="today-progress">{num(Math.min(next.progress, next.target))}/{num(next.target)}</span>
         <span className="today__pay" aria-hidden><i className="coin" />+{num(next.reward)}</span>
@@ -45,9 +46,8 @@ export const DayCard = () => {
   if (!card || !eco || !me) return null;
   const books = eco.ownerNet[me];
   if (!books || books.yesterday === null) return null;
-  const mine = eco.places.filter((p) => p.licensed && p.operatorId === me);
-  const guests = mine.reduce((sum, p) => sum + p.visitorsYesterday, 0);
-  const sales = mine.reduce((sum, p) => sum + p.salesYesterday, 0);
+  const guests = books.visitorsYesterday;
+  const sales = books.salesYesterday;
   const jar = Object.values(tips).reduce((sum, n) => sum + n, 0);
   const next = board?.requests.find((r) => !r.claimed);
   const close = (): void => useGame.getState().closeDayCard();
@@ -63,8 +63,8 @@ export const DayCard = () => {
         <i className="coin" aria-hidden />{books.yesterday < 0 ? '−' : '+'}{num(Math.abs(books.yesterday))}
       </p>
       <p className="day-card__facts">
-        <span title={t('earn.visitors')}><span className="ico ico--person" aria-hidden />{num(guests)}</span>
-        <span title={t('earn.sales')}><span className="ico ico--bag" aria-hidden />{num(sales)}</span>
+        {guests !== undefined && <span title={t('earn.visitors')}><span className="ico ico--person" aria-hidden />{num(guests)}</span>}
+        {sales !== undefined && <span title={t('earn.sales')}><span className="ico ico--bag" aria-hidden />{num(sales)}</span>}
         {jar > 0 && <span className="day-card__tips" title={t('tips.collect', { n: jar })}><i className="coin" aria-hidden />{num(jar)}</span>}
         {daily && <span className="day-card__gift" title={`${t('daily.title')} · ${t('daily.streak', { n: daily.streak })}`} data-testid="daily-gift"><span className="ico ico--star" aria-hidden />+{num(daily.amount)}<span className="sr"> {t('daily.streak', { n: daily.streak })}</span></span>}
       </p>

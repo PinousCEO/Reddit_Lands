@@ -6,9 +6,9 @@ import { apiHeaders, gameRequest } from '../platform/platform';
 
 /** Only allow a purchase at a price returned for this exact rectangle and island revision. */
 export const useLandQuote = (island: IslandDTO | null, viewer: string | null, rect: Rect | null) => {
-  const check = island && rect && canClaim(island.grid.w, island.objects, island.claims ?? [], rect, viewer ?? '');
+  const check = island && rect && canClaim(island.grid.w, island.objects, island.claims ?? [], rect, viewer ?? '', island.grid.fishingCourt);
   const body = island && rect && check?.ok ? JSON.stringify({ revision: island.revision, ...rect }) : null;
-  const [answer, setAnswer] = useState<{ key: string; price: number | null; stale?: boolean } | null>(null);
+  const [answer, setAnswer] = useState<{ key: string; quote?: LandQuoteResponse; stale?: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retry = () => setAttempt(n => n + 1);
   const key = JSON.stringify([island?.id, viewer, body, attempt]);
@@ -21,14 +21,14 @@ export const useLandQuote = (island: IslandDTO | null, viewer: string | null, re
           method: 'POST', body, headers: { ...apiHeaders(), 'Content-Type': 'application/json' }, signal: controller.signal,
         });
         if (res.status === 409) {
-          if (!controller.signal.aborted) setAnswer({ key, price: null, stale: true });
+          if (!controller.signal.aborted) setAnswer({ key, stale: true });
           return;
         }
         if (!res.ok) throw new Error('Land quote failed');
         const data: LandQuoteResponse = await res.json();
-        if (!controller.signal.aborted) setAnswer({ key, price: data.price });
+        if (!controller.signal.aborted) setAnswer({ key, quote: data });
       } catch {
-        if (!controller.signal.aborted) setAnswer({ key, price: null });
+        if (!controller.signal.aborted) setAnswer({ key });
       }
     };
     void load();
@@ -38,6 +38,6 @@ export const useLandQuote = (island: IslandDTO | null, viewer: string | null, re
   if (!check.ok) return { state: 'invalid' as const, reason: check.reason };
   if (answer?.key !== key) return { state: 'loading' as const };
   if (answer.stale) return { state: 'stale' as const };
-  if (answer.price === null) return { state: 'error' as const, retry };
-  return { state: 'ready' as const, price: answer.price, retry };
+  if (!answer.quote) return { state: 'error' as const, retry };
+  return { state: 'ready' as const, price: answer.quote.price, tiles: answer.quote.tiles, retry };
 };

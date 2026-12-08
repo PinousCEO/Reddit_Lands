@@ -1,17 +1,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { InitResponse, IslandDTO, StudioJobDTO } from '../src/shared/api/contracts';
-import { placeObject } from '../src/shared/world/editor';
-import { decodeGrid } from '../src/shared/world/terrain';
-import { openGame, useFinishedLot, waitFrames } from './helpers';
+import { getBuiltinAsset } from '../src/shared/assets/catalog';
+import { findOpenSpot, finishedDesign, makeDesign, openGame, openWorkshop, orderDesign, placeOwnedDesign, setWorkshopSize, tapGround, waitFrames } from './helpers';
 import { buildOwnedBuilding, clickBuilding } from './ownedBuilding';
 
 /**
- * Studio (mark a lot -> describe -> it is built there) and the marketplace,
- * through the real UI. The standalone dev server has a single user, so buying
- * from another player is covered by the server unit tests (market.test.ts).
+ * Studio (the workshop: set the size on the mat -> describe -> it is made and kept in the player's designs ->
+ * placed with the normal place tool) and the marketplace, through the real UI. The standalone dev server has a
+ * single user, so buying from another player is covered by the server unit tests (market.test.ts).
  */
-
-type Handle = { groundAt: (x: number, y: number) => { x: number; z: number } | null };
 
 const open = async (page: Page, post: string, user?: string): Promise<string[]> => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -38,46 +35,13 @@ async function expectLiveModel(slot: Locator) {
 }
 const islandOf = async (page: Page, post: string): Promise<IslandDTO> => (await (await page.request.get('/api/init', { headers: { 'x-dev-post': post } })).json()).island;
 
-/** Screen position of the center of every visible tile (left part of the screen, clear of the Studio panel). */
-const tileScreenMap = (page: Page): Promise<Record<string, { sx: number; sy: number }>> =>
-  page.evaluate(() => {
-    const e = (window as unknown as { __engine: Handle }).__engine;
-    const best: Record<string, { sx: number; sy: number; err: number }> = {};
-    for (let sy = 130; sy < 600; sy += 5)
-      for (let sx = 120; sx < 840; sx += 5) {
-        const g = e.groundAt(sx, sy);
-        if (!g) continue;
-        const key = `${Math.floor(g.x)},${Math.floor(g.z)}`;
-        const err = Math.hypot(g.x - Math.floor(g.x) - 0.5, g.z - Math.floor(g.z) - 0.5);
-        if (!best[key] || err < best[key].err) best[key] = { sx, sy, err };
-      }
-    return best;
-  });
-
-/** Drags out a w x d lot on open grass (or on sea when `onSea`). Returns its min-corner tile. */
-const markLot = async (page: Page, island: IslandDTO, w: number, d: number, onSea = false, skip = 0): Promise<{ x: number; y: number }> => {
-  const map = await tileScreenMap(page);
-  const structures = island.objects.filter((o) => !/tree|bush|rock/.test(o.assetId));
-  const want = onSea ? '0' : '1';
-  for (const key of Object.keys(map)) {
-    const [tx, ty] = key.split(',').map(Number);
-    let ok = tx > 2 && ty > 2;
-    for (let y = ty; y < ty + d && ok; y++)
-      for (let x = tx; x < tx + w && ok; x++) {
-        if (island.grid.t[y * island.grid.w + x] !== want || !map[`${x},${y}`]) ok = false;
-        if (structures.some((o) => Math.hypot(o.x - x - 0.5, o.z - y - 0.5) < 3)) ok = false;
-      }
-    if (!ok || skip-- > 0) continue;
-    const a = map[`${tx},${ty}`];
-    const b = map[`${tx + w - 1},${ty + d - 1}`];
-    await page.mouse.move(a.sx, a.sy);
-    await page.mouse.down();
-    await page.mouse.move((a.sx + b.sx) / 2, (a.sy + b.sy) / 2, { steps: 4 });
-    await page.mouse.move(b.sx, b.sy, { steps: 4 });
-    await page.mouse.up();
-    return { x: tx, y: ty };
-  }
-  throw new Error(`no ${w}x${d} ${onSea ? 'sea' : 'grass'} lot on screen`);
+/** Takes the finished piece from the workshop's turntable and places it on open ground. The draft is left unsaved. */
+const placeFromWorkshop = async (page: Page, island: IslandDTO, design: { id: string; footprint: [number, number] }) => {
+  await page.getByTestId('workshop-place').click();
+  await expect(page.getByTestId('workshop')).toHaveCount(0);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  const spot = findOpenSpot(island, design.footprint[0], design.footprint[1]);
+  return { spot, placed: await placeOwnedDesign(page, design.id, spot) };
 };
 
 test('the purse shows Coins and Gold and opens the market', async ({ page }) => {
@@ -90,15 +54,11 @@ test('the purse shows Coins and Gold and opens the market', async ({ page }) => 
   await expect(page.getByTestId('market')).toHaveCount(0);
 });
 
-test('a workshop stays on its lot while the player moves, browses, and inspects another model', async ({ page }) => {
+test('a workshop order never traps the player: its notice follows them while they browse and inspect another model', async ({ page }) => {
   const post = 'queue-' + Date.now();
   const artist = 'queue' + Date.now().toString(36);
   await open(page, post, artist);
   const island = await islandOf(page, post);
-  await page.getByTestId('tool-market').click();
-  await page.getByTestId('market-tab-create').click();
-  await page.getByTestId('choose-lot').click();
-  const lot = await markLot(page, island, 2, 2);
   let queued: StudioJobDTO | undefined;
   let working = true;
   let acknowledge!: () => void;
@@ -115,45 +75,33 @@ test('a workshop stays on its lot while the player moves, browses, and inspects 
   });
   await page.route('**/api/assets/jobs/*', route => working && queued
     ? route.fulfill({ json: { job: queued } }) : route.continue());
-  await page.getByTestId('create-prompt').fill('A fountain with a bronze fish');
-  await page.getByTestId('create-go').click();
+  await openWorkshop(page, 'market');
+  await orderDesign(page, 'A fountain with a bronze fish');
   try {
-    // Even a slow acceptance cannot trap the player inside the designer.
-    await expect(page.getByTestId('tool-market')).toBeVisible();
+    // Even a slow acceptance cannot trap the player inside the workshop.
+    await expect(page.getByTestId('workshop-working')).toContainText('A fountain with a bronze fish');
+    await page.getByTestId('workshop-close').click();
+    await expect(page.getByTestId('workshop')).toHaveCount(0);
     await expect(page.getByTestId('editor')).toHaveCount(0);
-    await expect(page.getByTestId('create-prompt')).toHaveCount(0);
     await page.getByTestId('tool-market').click();
     await expect(page.getByTestId('market')).toBeVisible();
   } finally { acknowledge(); }
   await page.getByTestId('market-close').click();
-  const pin = page.getByTestId('studio-site-marker');
-  const notice = page.getByTestId('studio-delivery');
-  await expect(notice).toHaveAttribute('data-stage', 'queued');
-  await expect(notice.getByRole('progressbar')).toBeVisible();
-  const site = { islandId: island.id, x0: lot.x, y0: lot.y, w: 2, d: 2 };
-  expect(queued?.site).toEqual(site);
-  const position = async () => {
-    const rect = await pin.boundingBox();
-    if (!rect) throw new Error('The survey marker is off screen');
-    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-  };
-  const anchor = await position();
-  expect(await page.evaluate(p => !document.elementFromPoint(p.x, p.y)?.closest('[data-testid="studio-delivery"]'), anchor)).toBe(true);
-  await page.mouse.move(anchor.x, anchor.y);
+  const chip = page.getByTestId('studio-chip');
+  await expect(chip).toHaveAttribute('data-stage', 'queued');
+  await expect(chip.getByRole('progressbar')).toBeVisible();
+  // The order was made for the player, not for a place on the island: it carries the mat's size and no lot.
+  expect(queued?.site).toBeUndefined();
+  expect(queued?.prompt).toBe('A fountain with a bronze fish');
+  await page.mouse.move(640, 420);
   await page.mouse.wheel(0, -135);
-  await expect.poll(async () => {
-    const p = await position();
-    return Math.hypot(p.x - anchor.x, p.y - anchor.y);
-  }).toBeGreaterThan(2);
+  await waitFrames(page, 20);
+  await expect(chip).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: 'e2e/shots/workshop-on-island.png' });
   await page.setViewportSize({ width: 390, height: 740 });
-  await page.evaluate(site => {
-    (window as unknown as { __engine: { focusLand(rects: typeof site[]): void } }).__engine.focusLand([site]);
-  }, site);
-  await waitFrames(page, 85);
-  const gauge = page.getByTestId('studio-delivery-progress');
-  await expect(gauge).toBeInViewport({ ratio: 1 });
+  await expect(chip.getByRole('progressbar')).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: 'e2e/shots/workshop-on-island-phone.png' });
+  // Meanwhile the player looks at a building.
   const cafe = island.objects.find(o => o.assetId === 'builtin:cafe')!;
   await page.evaluate(id => {
     (window as unknown as { __engine: { focusObject(id: string): void } }).__engine.focusObject(id);
@@ -162,14 +110,12 @@ test('a workshop stays on its lot while the player moves, browses, and inspects 
   await clickBuilding(page, cafe.id);
   await expect(page.getByTestId('building-summary')).toBeVisible();
 
-  // A fresh client asks for its own receipt; a different island has no pin for this site.
-  const url = new URL(page.url());
-  url.searchParams.set('post', post + '-other');
-  await page.goto(url.href);
-  await expect(page.getByTestId('tool-market')).toBeVisible();
-  await expect(pin).toHaveCount(0);
+  // A fresh client asks for its own receipt, and the notice opens the workshop with the order on the turntable.
   await open(page, post, artist);
-  await expect(notice.getByRole('progressbar')).toBeVisible();
+  await expect(chip.getByRole('progressbar')).toBeVisible();
+  await page.getByTestId('studio-chip-open').click();
+  await expect(page.getByTestId('workshop-working')).toContainText('A fountain with a bronze fish');
+  await page.getByTestId('workshop-close').click();
   await page.getByTestId('tool-market').click();
   await page.locator('.stall-model').first().click();
   const model = page.locator('dialog.model-viewer[open]');
@@ -179,33 +125,33 @@ test('a workshop stays on its lot while the player moves, browses, and inspects 
   await expect.poll(() => page.evaluate(() => (window as unknown as {
     __game: { getState(): { studioJob?: { status: string } } }
   }).__game.getState().studioJob?.status)).toBe('ready');
+  // The finished piece does not take over the model the player is looking at.
   await expect(model.locator('h3')).toHaveText(nameBefore);
-  await expect(model.getByTestId('studio-delivery-inspect')).toHaveCount(0);
+  await expect(model.getByTestId('studio-chip')).toHaveCount(0);
   await model.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByTestId('market-close').click();
-  await page.getByTestId('studio-delivery-inspect').click();
+  await expect(chip).toHaveAttribute('data-stage', 'ready');
   const headers = { 'x-dev-user': artist, 'x-dev-post': post };
   const state: InitResponse = await (await page.request.get('/api/init', { headers })).json();
   expect(state.owned).toHaveLength(1);
   const design = state.assets.find(asset => asset.id === state.owned[0])!;
-  await expect(page.getByRole('dialog', { name: design.name }).locator('canvas')).toBeVisible();
+  await expect(chip).toContainText(design.name);
   expect(state.island.objects.some(o => o.assetId === design.id)).toBe(false);
-  await page.getByTestId('studio-delivery-place').click();
-  await page.getByTestId('studio-save').click();
+  // Tapping the notice hands the piece to the place tool; the player picks the spot and saves.
+  await page.getByTestId('studio-chip-place').click();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await expect(chip).toHaveCount(0);
+  await placeOwnedDesign(page, design.id, findOpenSpot(state.island, design.footprint[0], design.footprint[1]));
+  await page.getByTestId('edit-save').click();
   await expect(page.getByTestId('saved')).toBeVisible();
   const after: InitResponse = await (await page.request.get('/api/init', { headers })).json();
   expect(after.island.objects.filter(o => o.assetId === design.id && o.owner === state.viewer.userId)).toHaveLength(1);
   expect(after.wallet?.balance).toBe(state.wallet?.balance);
 });
 
-test('Studio shows the visual review phases from the receipt and leaves template results unmarked', async ({ page }) => {
+test('the workshop shows the visual review phases from the receipt and leaves template results unmarked', async ({ page }) => {
   const post = 'review-' + Date.now();
   await open(page, post, 'review' + Date.now().toString(36));
-  const island = await islandOf(page, post);
-  await page.getByTestId('tool-market').click();
-  await page.getByTestId('market-tab-create').click();
-  await page.getByTestId('choose-lot').click();
-  await markLot(page, island, 2, 2);
   const phases = ['reviewing', 'revising'];
   await page.route('**/api/assets/jobs/*', async route => {
     const phase = phases.shift();
@@ -214,50 +160,50 @@ test('Studio shows the visual review phases from the receipt and leaves template
     const { job } = await response.json();
     await route.fulfill({ json: { job: { id: job.id, prompt: job.prompt, createdAt: job.createdAt, site: job.site, status: 'generating', phase } } });
   });
-  await page.getByTestId('create-prompt').fill('A small stone fountain');
-  await page.getByTestId('create-go').click();
-  await expect(page.getByTestId('studio-delivery')).toHaveAttribute('data-stage', 'reviewing');
-  await expect(page.getByTestId('studio-delivery')).toHaveAttribute('data-stage', 'revising');
-  await useFinishedLot(page);
-  await expect(page.getByTestId('studio-done')).toBeVisible();
-  await expect(page.getByTestId('studio-reviewed')).toHaveCount(0);
+  await openWorkshop(page);
+  await orderDesign(page, 'A small stone fountain');
+  const bench = page.getByTestId('workshop-working');
+  await expect(bench).toHaveAttribute('data-stage', 'reviewing');
+  await expect(bench.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Checking');
+  await expect(bench).toHaveAttribute('data-stage', 'revising');
+  await expect(bench.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Refining');
+  const ready = page.getByTestId('workshop-ready');
+  await expect(ready).toBeVisible();
+  // A template result was not checked by the AI and does not say it was.
+  const design = await finishedDesign(page, 'A small stone fountain');
+  expect(design.visualReview).toBeUndefined();
+  await expect(ready).not.toContainText('AI checked');
 });
 
-test('Studio recovers a missing receipt and delivers a usable design when the marked lot is blocked', async ({ page }) => {
+test('the workshop recovers a missing receipt and delivers the design, also to a fresh client', async ({ page }) => {
   const post = 'studio-receipt-' + Date.now();
   const artist = 'receipt' + Date.now().toString(36);
   await open(page, post, artist);
-  const island = await islandOf(page, post);
-  await page.getByTestId('tool-market').click();
-  await page.getByTestId('market-tab-create').click();
-  await page.getByTestId('choose-lot').click();
-  const mark = await markLot(page, island, 2, 2);
   // A response can briefly disappear on a connection change while the server finishes the order.
   await page.route('**/api/assets/jobs/*', route => route.fulfill({ status: 404, json: {} }), { times: 1 });
-  await page.getByTestId('create-prompt').fill('A bronze fountain');
-  await page.getByTestId('create-go').click();
-  await expect(page.getByTestId('studio-delivery')).toHaveAttribute('data-stage', 'reconnecting');
-  // A neighbour builds on the marked site through the same save API as the editor.
-  const occupied = placeObject({ grid: decodeGrid(island.grid), objects: island.objects },
-    { id: 'blocker', assetId: 'builtin:bench', x0: mark.x, y0: mark.y, quarterTurns: 0 });
-  if (!occupied) throw new Error('Could not occupy the marked lot');
-  const saved = await page.request.post('/api/island/save', { headers: { 'x-dev-user': 'neighbor', 'x-dev-post': post, 'x-dev-open-land': '1' },
-    data: { revision: island.revision, grid: island.grid, objects: occupied.objects } });
-  expect(saved.ok(), await saved.text()).toBe(true);
+  await openWorkshop(page);
+  await orderDesign(page, 'A bronze fountain');
+  await expect(page.getByTestId('workshop-working')).toHaveAttribute('data-stage', 'reconnecting');
+  // The receipt is found again and the finished piece comes to the turntable.
+  await expect(page.getByTestId('workshop-ready')).toBeVisible({ timeout: 30_000 });
+  const design = await finishedDesign(page, 'A bronze fountain');
+  const headers = { 'x-dev-user': artist, 'x-dev-post': post };
+  const state: InitResponse = await (await page.request.get('/api/init', { headers })).json();
+  expect(state.owned).toEqual([design.id]);
+  expect(state.island.objects.some(o => o.assetId === design.id)).toBe(false);
+  // Closed without placing it, the piece waits in the corner, also after a reload.
+  await page.getByTestId('workshop-close').click();
   await open(page, post, artist);
-  await page.getByTestId('studio-delivery-inspect').click();
-  const original = page.getByTestId('studio-delivery-place');
-  if (await original.isEnabled()) await original.click();
-  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('no longer has room');
-  await expect(page.getByTestId('studio-done')).toHaveCount(0);
-  await page.getByTestId('studio-delivery-relocate').click();
-  await expect(page.getByTestId('tool-objects')).toHaveAttribute('aria-selected', 'true');
-  const state = await (await page.request.get('/api/init', { headers: { 'x-dev-user': artist, 'x-dev-post': post } })).json();
-  expect(state.owned).toHaveLength(1);
-  expect(state.island.objects.some((o: { assetId: string }) => o.assetId === state.owned[0])).toBe(false);
+  await expect(page.getByTestId('studio-chip')).toHaveAttribute('data-stage', 'ready');
+  await page.getByTestId('studio-chip-place').click();
+  await placeOwnedDesign(page, design.id, findOpenSpot(state.island, design.footprint[0], design.footprint[1]));
+  await page.getByTestId('edit-save').click();
+  await expect(page.getByTestId('saved')).toBeVisible();
+  const after: InitResponse = await (await page.request.get('/api/init', { headers })).json();
+  expect(after.island.objects.filter(o => o.assetId === design.id && o.owner === state.viewer.userId)).toHaveLength(1);
 });
 
-test('Studio: mark a lot, describe a landmark, it is built on that lot; then sell the design', async ({ page }) => {
+test('Studio: describe a landmark in the workshop, place it on the island, then sell the design', async ({ page }) => {
   const post = `mk-flow-${Date.now()}`;
   const errors = await open(page, post);
   const island = await islandOf(page, post);
@@ -265,66 +211,56 @@ test('Studio: mark a lot, describe a landmark, it is built on that lot; then sel
   const coinsBefore = await num(page, 'purse-coins');
   test.skip(goldBefore < 50, 'the shared dev user has spent its sandbox Gold in this server session');
 
-  // Market -> Create is an invitation into the Studio.
+  // Market -> Create is an invitation into the Studio workshop, a room of its own over the island.
   await page.getByTestId('tool-market').click();
   await page.getByTestId('market-tab-create').click();
   await expect(page.getByTestId('create-intro')).toBeVisible();
   await page.screenshot({ path: 'e2e/shots/21-studio-intro.png' });
   await page.getByTestId('choose-lot').click();
   await expect(page.getByTestId('market')).toHaveCount(0);
-  await expect(page.getByTestId('studio-pick')).toBeVisible();
+  await expect(page.getByTestId('workshop')).toBeVisible();
+  // Nothing is being built: the workshop was opened from the island, so there is no draft to keep safe.
+  await expect(page.getByTestId('editor')).toHaveCount(0);
+  await expect(page.getByTestId('workshop-draft-safe')).toHaveCount(0);
   await page.screenshot({ path: 'e2e/shots/22-studio-pick.png' });
 
-  // Drag out a 2x2 lot on the island.
-  const lot = await markLot(page, island, 2, 2);
-  await expect(page.getByTestId('studio')).toBeVisible();
-  await expect(page.getByTestId('studio-lot')).toContainText('2 × 2 lot');
+  // The mat starts at 2 × 2. A drag from its corner sets a size; the arrow keys change it a tile at a time.
+  await expect(page.getByTestId('workshop-size')).toHaveText('2 × 2 tiles');
+  await setWorkshopSize(page, 4, 3, 'drag');
+  await expect(page.getByTestId('workshop-mat')).toHaveAttribute('aria-valuetext', '4 × 3 tiles');
+  await setWorkshopSize(page, 2, 2);
   await page.getByTestId('create-prompt').fill('a golden dragon statue');
   await waitFrames(page, 20);
   await page.screenshot({ path: 'e2e/shots/23-studio-form.png' });
-  const dailyDesign = (await page.getByTestId('create-go').innerText()).includes('Daily free design');
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
+  const { daily: dailyDesign } = await orderDesign(page, 'a golden dragon statue');
+  const design = await finishedDesign(page, 'a golden dragon statue');
 
-  // Built right there: the result card names it, Gold is charged, Coins are not.
-  await expect(page.getByTestId('studio-name')).toHaveText(/Golden Dragon/i);
-  // It was judged from the words alone.
-  await expect(page.getByTestId('studio-verdict')).toHaveAttribute('data-category', 'landmark');
-  await expect(page.getByTestId('studio-done').locator('img')).toBeVisible();
-  // It was paid for with Gold: placing your own creation on your land costs no Coins.
-  await expect(page.getByTestId('edit-cost')).toHaveText('No cost yet');
-  await expect(page.getByTestId('studio-done')).toContainText('free to place');
+  // Made in the workshop: its name, its size and what it was judged to be, from the words alone.
+  const ready = page.getByTestId('workshop-ready');
+  await expect(page.getByTestId('workshop-name')).toHaveText(/Golden Dragon/i);
+  await expect(ready).toContainText('2 × 2 · Landmark');
+  expect(design.category).toBe('landmark');
+  await expect(ready.locator('img, canvas').first()).toBeVisible();
   await waitFrames(page, 40);
   await page.screenshot({ path: 'e2e/shots/24-studio-done.png' });
-  // Rotate turns the new piece where it stands.
-  const rotOf = (): Promise<number | undefined> =>
-    page.evaluate(() => {
-      const s = (window as unknown as { __game: { getState: () => { edit: { state: { objects: { assetId: string; rot: number }[] } } | null } } }).__game.getState();
-      return s.edit?.state.objects.filter((o) => o.assetId.startsWith('custom:') || !o.assetId.startsWith('builtin:')).pop()?.rot;
-    });
-  const rot0 = await rotOf();
-  await page.getByTestId('studio-rotate').click();
-  await expect.poll(rotOf).not.toBe(rot0);
-  const cost = 0;
-  if (cost <= coinsBefore) {
-    await page.getByTestId('studio-save').click();
-    await expect(page.getByTestId('studio-done')).toHaveCount(0);
-    await expect(page.getByTestId('editor')).toHaveCount(0);
-    // A clear word that it went through.
-    await expect(page.getByTestId('saved')).toHaveText('Saved');
-    const after = await (await page.request.get('/api/init', { headers: { 'x-dev-post': post } })).json();
-    const placed = after.island.objects.find((o: { assetId: string }) => o.assetId.startsWith('gen:'));
-    expect(placed).toBeTruthy();
-    // Exactly on the marked lot: a 2x2 footprint whose min corner is the lot corner.
-    expect(placed.x).toBe(lot.x + 1);
-    expect(placed.z).toBe(lot.y + 1);
-    expect(after.assets.find((a: { id: string }) => a.id === placed.assetId).footprint).toEqual([2, 2]);
-    expect(after.wallet.balance).toBe(coinsBefore - cost);
-    // A 2 x 2 lot costs 10 Gold, whatever stands on it.
-    expect(after.gold.balance).toBe(goldBefore - (dailyDesign ? 0 : 10));
-  } else {
-    await page.getByTestId('edit-cancel').click();
-  }
+
+  // Placed with the normal place tool: the player's own creation costs no Coins to place.
+  const { spot } = await placeFromWorkshop(page, island, design);
+  await expect(page.getByTestId('edit-cost')).toHaveText('No cost yet');
+  await page.getByTestId('edit-save').click();
+  await expect(page.getByTestId('editor')).toHaveCount(0);
+  // A clear word that it went through.
+  await expect(page.getByTestId('saved')).toHaveText('Saved');
+  const after = await (await page.request.get('/api/init', { headers: { 'x-dev-post': post } })).json();
+  const placed = after.island.objects.find((o: { assetId: string }) => o.assetId === design.id);
+  expect(placed).toBeTruthy();
+  // Exactly where the player put it: a 2x2 footprint whose min corner is the tapped spot.
+  expect(placed.x).toBe(spot.x + 1);
+  expect(placed.z).toBe(spot.y + 1);
+  expect(after.assets.find((a: { id: string }) => a.id === placed.assetId).footprint).toEqual([2, 2]);
+  expect(after.wallet.balance).toBe(coinsBefore);
+  // A 2 x 2 design costs 10 Gold, whatever it is.
+  expect(after.gold.balance).toBe(goldBefore - (dailyDesign ? 0 : 10));
 
   // The design is in My designs and can be listed for sale.
   await page.getByTestId('tool-market').click();
@@ -333,6 +269,7 @@ test('Studio: mark a lot, describe a landmark, it is built on that lot; then sel
   const mine = page.locator('[data-testid^="mine-gen:"]').first();
   await expect(mine).toContainText(/Golden Dragon/i);
   const assetId = ((await mine.getAttribute('data-testid')) ?? '').replace('mine-', '');
+  expect(assetId).toBe(design.id);
   await expectLiveModel(mine.locator('.stall-model'));
   await expect(mine.getByTestId(`place-${assetId}`)).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: 'e2e/shots/market-my-designs.png' });
@@ -354,167 +291,255 @@ test('Studio: mark a lot, describe a landmark, it is built on that lot; then sel
   expect(errors).toEqual([]);
 });
 
-test('Studio on a large lot delivers and saves a carved wooden gladius pendant as a small ornament', async ({ page }) => {
+test('a carved wooden gladius pendant ordered on a 5 × 1 mat is made, placed and saved as a 1 × 1 ornament', async ({ page }) => {
   const post = 'pendant-island';
   const artist = 'carver' + Date.now().toString(36);
   const prompt = '목재 글라디우스 장신구';
   await open(page, post, artist);
+  const island = await islandOf(page, post);
   const goldBefore = await num(page, 'purse-gold');
-  await page.getByTestId('tool-build').click();
-  await page.getByTestId('tool-objects').click();
-  await page.getByTestId('asset-create').click();
-  await markLot(page, await islandOf(page, post), 5, 1);
-  await expect(page.getByTestId('studio-lot')).toContainText('5 × 1 lot');
+  await openWorkshop(page);
+  await setWorkshopSize(page, 5, 1);
   await page.getByTestId('create-prompt').fill(prompt);
-  const offeredDaily = (await page.getByTestId('create-go').innerText()).includes('Daily free design');
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
-  await expect(page.getByTestId('studio-verdict')).toHaveAttribute('data-category', 'decor', { timeout: 15_000 });
-  expect(offeredDaily).toBe(true);
-  await page.locator('.studio__preview').click();
-  const viewer = page.getByRole('dialog');
+  // Something worn is made 1 × 1 whatever the mat says, and so it is priced and offered as the daily free design.
+  await expect(page.getByTestId('workshop-fitted')).toHaveText('Fits within 1×1 tiles.');
+  const design = await makeDesign(page, prompt, [5, 1]);
+  expect(design.daily).toBe(true);
+  expect(design.category).toBe('decor');
+  await expect(page.getByTestId('workshop-ready')).toContainText('1 × 1 · Decoration');
+  // The finished model floats on the turntable without end, so it never holds still for the stability check.
+  await page.getByTestId('workshop-ready').getByRole('button', { name: design.name }).click({ force: true });
+  const viewer = page.locator('dialog.model-viewer[open]');
   await expect(viewer.locator('canvas')).toBeVisible();
   await expect(viewer).toContainText(prompt);
   await expect(viewer).toContainText('1 × 1 · free to place');
   await viewer.locator('.model-panel').screenshot({ path: 'e2e/shots/studio-carved-pendant.png' });
   await viewer.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByTestId('studio-save').click();
+  await placeFromWorkshop(page, island, design);
+  await page.getByTestId('edit-save').click();
   await expect(page.getByTestId('saved')).toHaveText('Saved');
   const response = await page.request.get('/api/init', { headers: { 'x-dev-user': artist, 'x-dev-post': post } });
   const state: InitResponse = await response.json();
   expect(state.gold?.balance).toBe(goldBefore);
-  const design = state.assets.find(a => a.creatorId === state.viewer.userId && a.prompt === prompt);
-  expect(design).toMatchObject({ category: 'decor', footprint: [1, 1] });
-  expect(design?.recipe?.parts.length).toBeGreaterThan(0);
-  expect(design?.blueprint).toBeUndefined();
-  expect(state.island.objects.some(o => o.assetId === design!.id && o.owner === state.viewer.userId)).toBe(true);
+  const saved = state.assets.find(a => a.creatorId === state.viewer.userId && a.prompt === prompt);
+  expect(saved).toMatchObject({ category: 'decor', footprint: [1, 1] });
+  expect(saved?.recipe?.parts.length).toBeGreaterThan(0);
+  expect(saved?.blueprint).toBeUndefined();
+  expect(state.island.objects.some(o => o.assetId === saved!.id && o.owner === state.viewer.userId)).toBe(true);
 });
 
-test('Studio marks a lot longer than five tiles and builds a large building on all of it', async ({ page }) => {
+test('the workshop mat goes past five tiles and a large building is made and placed on all of it', async ({ page }) => {
   const post = `mk-large-${Date.now()}`;
   const artist = 'grand' + Date.now().toString(36);
   const prompt = '대형 오션뷰 카페';
   const errors = await open(page, post, artist);
   const island = await islandOf(page, post);
-  await page.getByTestId('tool-build').click();
-  await page.getByTestId('tool-objects').click();
-  await page.getByTestId('asset-create').click();
-  await expect(page.getByTestId('studio-pick')).toContainText('up to 12 × 12 tiles');
+  await openWorkshop(page);
+  // The mat is 12 × 12 tiles and stops there.
+  await setWorkshopSize(page, 12, 12);
+  await page.getByTestId('workshop-mat').press('ArrowRight');
+  await page.getByTestId('workshop-mat').press('ArrowDown');
+  await expect(page.getByTestId('workshop-size')).toHaveText('12 × 12 tiles');
   // The starter island is small: take the longest clear run of grass it has.
   let size: [number, number] | undefined;
+  let spot: { x: number; y: number } | undefined;
   for (const candidate of [[9, 6], [8, 6], [7, 5], [7, 4], [6, 4], [6, 3], [6, 2], [6, 1]] as [number, number][]) {
-    if (await markLot(page, island, ...candidate).then(() => true, () => false)) { size = candidate; break; }
+    try { spot = findOpenSpot(island, ...candidate); size = candidate; break; } catch { /* a smaller one */ }
   }
-  if (!size) throw new Error('no lot longer than five tiles on screen');
+  if (!size || !spot) throw new Error('no open ground longer than five tiles on this island');
   const [w, d] = size;
-  await expect(page.getByTestId('studio-lot')).toContainText(`${w} × ${d} lot`);
+  await setWorkshopSize(page, w, d);
   await page.getByTestId('create-prompt').fill(prompt);
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
-  await expect(page.getByTestId('studio-verdict')).toHaveAttribute('data-category', 'building', { timeout: 15_000 });
-  await expect(page.getByTestId('studio-done')).toContainText(`${w}×${d}`);
+  await expect(page.getByTestId('workshop-fitted')).toHaveCount(0);
+  const design = await makeDesign(page, prompt, size, 60_000);
+  expect(design.category).toBe('building');
+  await expect(page.getByTestId('workshop-ready')).toContainText(`${w} × ${d} · Building`);
+  await page.getByTestId('workshop-place').click();
+  await placeOwnedDesign(page, design.id, spot);
   await waitFrames(page, 40);
   await page.screenshot({ path: 'e2e/shots/studio-large-building.png' });
-  await page.getByTestId('studio-save').click();
+  await page.getByTestId('edit-save').click();
   await expect(page.getByTestId('saved')).toHaveText('Saved');
   const state: InitResponse = await (await page.request.get('/api/init', { headers: { 'x-dev-user': artist, 'x-dev-post': post } })).json();
-  const design = state.assets.find(a => a.creatorId === state.viewer.userId && a.prompt === prompt);
-  expect(design).toMatchObject({ category: 'building', footprint: size });
-  console.log('large Studio lot', size.join('x'));
-  expect(state.island.objects.some(o => o.assetId === design!.id && o.owner === state.viewer.userId)).toBe(true);
+  const saved = state.assets.find(a => a.creatorId === state.viewer.userId && a.prompt === prompt);
+  expect(saved).toMatchObject({ category: 'building', footprint: size });
+  console.log('large Studio design', size.join('x'));
+  const standing = state.island.objects.find(o => o.assetId === saved!.id && o.owner === state.viewer.userId);
+  expect(standing).toMatchObject({ x: spot.x + w / 2, z: spot.y + d / 2 });
   expect(errors).toEqual([]);
 });
 
-test('a Studio order placed while another is being made waits on its own lot and is made next', async ({ page }) => {
+test('orders placed while the Studio is busy wait in the workshop line and are made one after another', async ({ page }) => {
   const post = `mk-queue-${Date.now()}`;
   const artist = 'queue' + Date.now().toString(36);
   const errors = await open(page, post, artist);
-  const island = await islandOf(page, post);
+  // Every order that reaches the server, in the order it got there.
+  const sent: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/assets/jobs') sent.push(request.postDataJSON().prompt);
+  });
   // Hold the first design on the bench until the test lets it finish.
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/assets/jobs/*', async route => { await held; await route.continue(); });
-  const order = async (prompt: string, skip: number) => {
-    await page.getByTestId('tool-build').click();
-    await page.getByTestId('tool-objects').click();
-    await expect(page.getByTestId('asset-create')).toBeEnabled();
-    await page.getByTestId('asset-create').click();
-    await markLot(page, island, 1, 1, false, skip);
-    await page.getByTestId('create-prompt').fill(prompt);
-  };
-  await order('a stone well', 0);
-  await page.getByTestId('create-go').click();
-  await expect(page.getByTestId('studio-delivery')).toBeVisible();
-  await expect(page.getByTestId('editor')).toHaveCount(0);
+  const goldBefore = await num(page, 'purse-gold');
+  await openWorkshop(page);
+  await setWorkshopSize(page, 1, 1);
+  const first = await orderDesign(page, 'a stone well');
+  await expect(page.getByTestId('workshop-working')).toContainText('a stone well');
 
-  // The Studio is busy, and a new lot can still be marked: the order joins the queue.
-  await order('a wooden bench', 30);
-  await expect(page.getByTestId('studio-queue-hint')).toBeVisible();
+  // The Studio is busy, and the workshop still takes orders: they join the line, paid in Gold (1 × 1 costs 5).
   await expect(page.getByTestId('create-go')).toContainText('Add to the queue');
-  await page.getByTestId('create-go').click();
-  await expect(page.getByTestId('editor')).toHaveCount(0);
-  await expect(page.getByTestId('studio-queued')).toContainText('Waiting · 1');
-  await order('a street lamp', 60);
-  await page.getByTestId('create-go').click();
-  await expect(page.getByTestId('studio-queued')).toHaveCount(2);
+  await page.getByTestId('create-prompt').fill('a wooden bench');
+  await expect(page.getByTestId('create-go')).not.toContainText('Daily free design');
+  await expect(page.getByTestId('create-go')).toContainText('5');
+  await orderDesign(page, 'a wooden bench');
+  const line = page.getByTestId('workshop-queued');
+  await expect(line).toHaveCount(1);
+  await orderDesign(page, 'a street lamp');
+  await expect(line).toHaveCount(2);
+  await expect(line.nth(0)).toContainText('1a wooden bench');
+  await expect(line.nth(1)).toContainText('2a street lamp');
+  // The Gold promised to the orders on the way is set aside, so it is not spent twice.
+  const promised = (first.daily ? 0 : 5) + 5 + 5;
+  await expect(page.getByTestId('workshop-reserved')).toHaveText(`${promised} kept for orders on the way`);
   await waitFrames(page, 20);
   await page.screenshot({ path: 'e2e/shots/studio-queue.png' });
+  // Outside the workshop the corner notice says how many are waiting; the editor is still there.
+  await page.getByTestId('workshop-close').click();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await expect(page.getByTestId('studio-chip')).toContainText('+2 waiting');
+  await page.getByTestId('studio-chip-open').click();
   // One waiting order is taken back.
-  await page.getByTestId('studio-queued-cancel').last().click();
-  await expect(page.getByTestId('studio-queued')).toHaveCount(1);
+  await line.nth(1).getByRole('button', { name: 'Cancel this waiting order' }).click();
+  await expect(line).toHaveCount(1);
+  await expect(page.getByTestId('workshop-reserved')).toHaveText(`${promised - 5} kept for orders on the way`);
+  // Nothing waiting has gone to the server yet.
+  expect(sent).toEqual(['a stone well']);
 
   release();
-  // The first finishes and stays on its lot; the second is made without being asked for again.
-  await expect(page.getByTestId('studio-queued')).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByTestId('studio-delivery-inspect')).toHaveCount(2, { timeout: 30_000 });
+  // The first finishes; then the second goes on the bench without being asked for again.
+  await expect(line).toHaveCount(0, { timeout: 30_000 });
+  const bench = await finishedDesign(page, 'a wooden bench');
+  const well = await finishedDesign(page, 'a stone well');
+  expect(sent).toEqual(['a stone well', 'a wooden bench']);
+  await expect(page.getByTestId('workshop-name')).toHaveText(bench.name);
+  // The first piece waits beside the turntable to be placed.
+  await expect(page.getByTestId('workshop-line-place')).toHaveCount(1);
+  await expect(page.getByTestId('workshop-line-place')).toContainText(well.name);
   const state: InitResponse = await (await page.request.get('/api/init', { headers: { 'x-dev-user': artist, 'x-dev-post': post } })).json();
   const made = state.assets.filter(a => a.creatorId === state.viewer.userId).map(a => a.prompt);
   expect(made.sort()).toEqual(['a stone well', 'a wooden bench']);
+  // Only what was made was paid for: the taken-back lamp cost nothing.
+  expect(state.gold?.balance).toBe(goldBefore - promised + 5);
   expect(errors).toEqual([]);
 });
 
-test('Studio from Build: sea lots accept boats and land lots accept land designs', async ({ page }) => {
+test('Studio from Build: the words decide land or sea, and a boat is placed only on the sea', async ({ page }) => {
   const post = `mk-build-${Date.now()}`;
-  await open(page, post, `boat_${Date.now() % 100000000}`);
+  const errors = await open(page, post, `boat_${Date.now() % 100000000}`);
   const island = await islandOf(page, post);
-  await page.getByTestId('tool-build').click();
-  await page.getByTestId('tool-objects').click();
-  await page.getByTestId('asset-create').click();
-  await expect(page.getByTestId('studio-pick')).toBeVisible();
+  await openWorkshop(page);
+  // Opened from Build, the workshop says the draft underneath is safe.
+  await expect(page.getByTestId('workshop-draft-safe')).toBeVisible();
 
-  // The same drag marks a berth on water. Guard against paying for a land design there.
-  await markLot(page, island, 2, 2, true);
-  await expect(page.getByTestId('studio-lot')).toContainText('2 × 2 lot');
-  await page.getByTestId('create-prompt').fill('a bakery');
-  await expect(page.getByTestId('create-go')).toBeDisabled();
-  await page.getByTestId('create-prompt').fill('a boat alongside the cruise terminal');
-  await expect(page.getByTestId('create-go')).toBeEnabled();
-  await page.getByTestId('studio-lot').click();
-  await expect(page.getByTestId('studio-pick')).toBeVisible();
-
-  // Any lot up to 5x5 will do, whatever is going to stand on it.
-  await markLot(page, island, 3, 3);
-  await expect(page.getByTestId('studio-lot')).toContainText('3 × 3 lot');
-  await page.getByTestId('create-prompt').fill('유람선');
-  await expect(page.getByTestId('create-go')).toBeDisabled();
-  // Nobody picks a kind: the Studio says that what it is follows from the description.
-  await expect(page.getByTestId('studio-judge')).toBeVisible();
+  // Nobody picks a kind: the Studio says what it is follows from the description (here, in template mode).
+  await expect(page.getByTestId('mock-note')).toBeVisible();
   await expect(page.locator('[data-testid^="kind-"]')).toHaveCount(0);
-
-  // Marking again replaces the lot.
-  await page.getByTestId('studio-lot').click();
-  await expect(page.getByTestId('studio-pick')).toBeVisible();
-  await markLot(page, island, 1, 1);
-  await expect(page.getByTestId('studio-lot')).toContainText('1 × 1 lot');
+  const mat = page.getByTestId('workshop-mat');
+  const workshop = page.getByTestId('workshop');
+  await page.getByTestId('create-prompt').fill('a boat alongside the cruise terminal');
+  await expect(mat).toHaveClass(/ws-mat--water/);
+  await expect(workshop).toContainText('Floats on water');
+  await page.getByTestId('create-prompt').fill('a bakery');
+  await expect(mat).not.toHaveClass(/ws-mat--water/);
+  await expect(workshop).toContainText('Stands on land.');
+  // Any size up to the mat: arrow keys step it.
+  await setWorkshopSize(page, 3, 3);
+  await setWorkshopSize(page, 2, 2);
 
   const gold = Number((await page.locator('.studio__purse span').first().innerText()).replace(/[^0-9]/g, ''));
-  test.skip(gold < 5, 'the shared dev user has spent its sandbox Gold in this server session');
-  await page.getByTestId('create-prompt').fill('pink blossom tree');
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
-  await expect(page.getByTestId('studio-name')).toHaveText(/Pink Blossom/i);
-  await page.getByTestId('studio-again').click();
-  await expect(page.getByTestId('studio-pick')).toBeVisible();
+  test.skip(gold < 15, 'this player has spent its sandbox Gold');
+  const boat = await makeDesign(page, 'a boat alongside the cruise terminal');
+  expect(boat.onWater).toBe(true);
+  await page.getByTestId('workshop-place').click();
+  // On grass it is refused...
+  const grass = findOpenSpot(island, 2, 2);
+  await tapGround(page, { x0: grass.x, y0: grass.y, w: 2, d: 2 });
+  await expect(page.getByTestId('edit-undo')).toBeDisabled();
+  // ...on the sea it floats.
+  const sea = findOpenSpot(island, 2, 2, { sea: true });
+  await placeOwnedDesign(page, boat.id, sea);
+
+  // A land design stays on land.
+  const tree = await makeDesign(page, 'pink blossom tree', [1, 1]);
+  await expect(page.getByTestId('workshop-name')).toHaveText(/Pink Blossom/i);
+  await page.getByTestId('workshop-place').click();
+  const count = () => page.evaluate(() => (window as unknown as { __game: { getState(): { edit: { state: { objects: unknown[] } } } } }).__game.getState().edit.state.objects.length);
+  const before = await count();
+  const water = findOpenSpot(island, 1, 1, { sea: true, avoid: [{ x0: sea.x, y0: sea.y, w: 2, d: 2 }] });
+  await tapGround(page, { x0: water.x, y0: water.y, w: 1, d: 1 });
+  await waitFrames(page, 5);
+  expect(await count()).toBe(before);
+  const land = findOpenSpot(island, 1, 1);
+  await placeOwnedDesign(page, tree.id, land);
+  await page.getByTestId('edit-save').click();
+  await expect(page.getByTestId('saved')).toBeVisible();
+  const after = await islandOf(page, post);
+  expect(after.objects.find(o => o.assetId === boat.id)).toMatchObject({ x: sea.x + 1, z: sea.y + 1 });
+  expect(after.objects.find(o => o.assetId === tree.id)).toMatchObject({ x: land.x + 0.5, z: land.y + 0.5 });
+  expect(errors).toEqual([]);
+});
+
+test('ordering in the workshop leaves the unsaved draft as it was, and the draft comes back after a reload', async ({ page }) => {
+  const post = `mk-draft-${Date.now()}`;
+  const user = `d${Date.now() % 100000000}`;
+  const errors = await open(page, post, user);
+  const island = await islandOf(page, post);
+  type Draft = { getState(): { edit: { state: { objects: { assetId: string; x: number; z: number }[] } } | null } };
+  const draftHas = (assetId: string, x: number, z: number) => page.evaluate(({ assetId, x, z }) =>
+    !!(window as unknown as { __game: Draft }).__game.getState().edit?.state.objects.some(o => o.assetId === assetId && o.x === x && o.z === z), { assetId, x, z });
+
+  // A bench is put down and not saved.
+  await page.getByTestId('tool-build').click();
+  await page.getByTestId('tool-objects').click();
+  await page.getByTestId('group-2').click();
+  await page.getByTestId('asset-builtin:bench').click();
+  const [bw, bd] = getBuiltinAsset('builtin:bench')!.footprint;
+  const benchSpot = findOpenSpot(island, bw, bd);
+  await tapGround(page, { x0: benchSpot.x, y0: benchSpot.y, w: bw, d: bd });
+  const bench = { x: benchSpot.x + bw / 2, z: benchSpot.y + bd / 2 };
+  await expect.poll(() => draftHas('builtin:bench', bench.x, bench.z)).toBe(true);
+
+  // The workshop opens over it and says it is safe there; an order changes nothing in the draft.
+  await openWorkshop(page);
+  await expect(page.getByTestId('workshop-draft-safe')).toBeVisible();
+  const lantern = await makeDesign(page, 'A stone lantern', [1, 1]);
+  await page.getByTestId('workshop-close').click();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await expect(page.getByTestId('edit-undo')).toBeEnabled();
+  expect(await draftHas('builtin:bench', bench.x, bench.z)).toBe(true);
+  expect((await islandOf(page, post)).objects.some(o => o.assetId === 'builtin:bench' && o.x === bench.x && o.z === bench.z)).toBe(false);
+
+  // A reload: the unsaved bench comes back on the next Build, with a word that it did.
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('lands:draft:')))).toBe(true);
+  await open(page, post, user);
+  await expect(page.getByTestId('editor')).toHaveCount(0);
+  await page.getByTestId('tool-build').click();
+  await expect(page.getByTestId('draft-restored')).toBeVisible();
+  expect(await draftHas('builtin:bench', bench.x, bench.z)).toBe(true);
+  // The finished lantern is still waiting in the corner; it goes into the same draft.
+  await expect(page.getByTestId('studio-chip')).toHaveAttribute('data-stage', 'ready');
+  await page.getByTestId('studio-chip-place').click();
+  const spot = findOpenSpot(island, 1, 1, { avoid: [{ x0: benchSpot.x, y0: benchSpot.y, w: bw, d: bd }] });
+  await placeOwnedDesign(page, lantern.id, spot);
+  expect(await draftHas('builtin:bench', bench.x, bench.z)).toBe(true);
+  await page.getByTestId('edit-save').click();
+  await expect(page.getByTestId('saved')).toBeVisible();
+  const after = await islandOf(page, post);
+  expect(after.objects.some(o => o.assetId === 'builtin:bench' && o.x === bench.x && o.z === bench.z && o.owner === `t2_${user}`)).toBe(true);
+  expect(after.objects.some(o => o.assetId === lantern.id && o.x === spot.x + 0.5 && o.z === spot.y + 0.5)).toBe(true);
+  expect(errors).toEqual([]);
 });
 
 test('"Place on the island" from My designs starts build mode from the normal view', async ({ page }) => {
@@ -533,21 +558,11 @@ test('a created piece can be selected later and rotated, also after saving', asy
   // Its own player, so Coins and Gold spent by other tests do not matter.
   const errors = await open(page, post, `r${Date.now() % 100000000}`);
   const island = await islandOf(page, post);
-  await page.getByTestId('tool-build').click();
-  await page.getByTestId('tool-objects').click();
-  await page.getByTestId('asset-create').click();
-  await markLot(page, island, 2, 2);
-  // A 2 x 2 lot costs 10 Gold.
-  await page.getByTestId('create-prompt').fill('a market cart full of pumpkins');
-  const gold = Number((await page.locator('.studio__purse span').first().innerText()).replace(/[^0-9]/g, ''));
-  test.skip(gold < 5, 'the shared dev user has spent its sandbox Gold in this server session');
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
-  await expect(page.getByTestId('studio-name')).toBeVisible();
-  await page.getByTestId('studio-finish').click();
-  // The new piece is left selected: Rotate is already there, next to it. Escape lets go of it.
-  await expect(page.getByTestId('obj-rotate')).toBeVisible();
+  const design = await makeDesign(page, 'a market cart full of pumpkins');
+  await placeFromWorkshop(page, island, design);
+  // Escape puts the place tool down: Select is back.
   await page.keyboard.press('Escape');
+  await expect(page.getByTestId('tool-hand')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('obj-rotate')).toHaveCount(0);
 
   type G = { getState: () => { edit: { state: { objects: { id: string; assetId: string; rot: number; x: number; z: number }[] } } | null; island: { objects: { id: string; assetId: string; rot: number; x: number; z: number }[] } } };
@@ -597,16 +612,8 @@ test('create "a souvenir shop" in the Studio and save: it is in business without
   const user = `a${Date.now() % 100000000}`;
   const errors = await open(page, post, user);
   const island = await islandOf(page, post);
-  await page.getByTestId('tool-build').click();
-  await page.getByTestId('tool-objects').click();
-  await page.getByTestId('asset-create').click();
-  await markLot(page, island, 2, 2);
-  await page.getByTestId('create-prompt').fill('a souvenir shop');
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
-  await expect(page.getByTestId('studio-name')).toBeVisible();
-  await page.getByTestId('studio-finish').click();
-  await page.keyboard.press('Escape');
+  const design = await makeDesign(page, 'a souvenir shop');
+  await placeFromWorkshop(page, island, design);
   await page.getByTestId('edit-save').click();
   await expect(page.getByTestId('editor')).toHaveCount(0);
 
@@ -648,23 +655,17 @@ test('describe "a high school": it is judged a school, brings residents instead 
   const errors = await open(page, post, user);
   const island = await islandOf(page, post);
   const residentsBefore = await num(page, 'stats-residents');
-  await page.getByTestId('tool-build').click();
-  await page.getByTestId('tool-objects').click();
-  await page.getByTestId('asset-create').click();
-  await markLot(page, island, 3, 2);
+  await openWorkshop(page);
   // There is nothing to pick: only words.
   await expect(page.locator('[data-testid^="kind-"]')).toHaveCount(0);
-  await page.getByTestId('create-prompt').fill('A high school with a clock over the door');
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
-  const verdict = page.getByTestId('studio-verdict');
-  await expect(verdict).toHaveAttribute('data-community', 'school');
-  await expect(verdict).toContainText('School');
-  await expect(verdict).toContainText('more residents');
+  const design = await makeDesign(page, 'A high school with a clock over the door', [3, 2]);
+  expect(design.community).toBe('school');
+  const ready = page.getByTestId('workshop-ready');
+  await expect(ready).toContainText('3 × 2 · School');
+  await expect(ready).toContainText('more residents');
   await waitFrames(page, 40);
   await page.screenshot({ path: 'e2e/shots/74-studio-school.png' });
-  await page.getByTestId('studio-finish').click();
-  await page.keyboard.press('Escape');
+  await placeFromWorkshop(page, island, design);
   await page.getByTestId('edit-save').click();
   await expect(page.getByTestId('editor')).toHaveCount(0);
 
@@ -708,7 +709,7 @@ test('describe "a high school": it is judged a school, brings residents instead 
   await page.waitForTimeout(400);
   await page.screenshot({ path: 'e2e/shots/75-school-card.png' });
 
-  // A gate asked for on a 3 x 1 lot is a decoration three tiles wide, not a door in the middle.
+  // A gate asked for at 3 x 1 is a decoration three tiles wide, not a door in the middle.
   const gate = (await (await page.request.post('/api/assets/create', { headers, data: { prompt: 'school gate', footprint: [3, 1] } })).json()) as {
     asset: { category: string; footprint: [number, number]; recipe: { parts: { pos: number[]; size: number[] }[] } };
   };
@@ -724,16 +725,8 @@ test('a skywalk made as a landmark takes paying visitors by itself; the owner ca
   const user = `s${Date.now() % 100000000}`;
   const errors = await open(page, post, user);
   const island = await islandOf(page, post);
-  await page.getByTestId('tool-build').click();
-  await page.getByTestId('tool-objects').click();
-  await page.getByTestId('asset-create').click();
-  await markLot(page, island, 3, 2);
-  await page.getByTestId('create-prompt').fill('a glass skywalk');
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
-  await expect(page.getByTestId('studio-name')).toBeVisible();
-  await page.getByTestId('studio-finish').click();
-  await page.keyboard.press('Escape');
+  const design = await makeDesign(page, 'a glass skywalk', [3, 2]);
+  await placeFromWorkshop(page, island, design);
   await page.getByTestId('edit-save').click();
   await expect(page.getByTestId('editor')).toHaveCount(0);
 
@@ -772,16 +765,8 @@ test('another player reports a creation: it is covered up for them, with no play
   const maker = `m${Date.now() % 100000000}`;
   const errors = await open(page, post, maker);
   const island = await islandOf(page, post);
-  await page.getByTestId('tool-build').click();
-  await page.getByTestId('tool-objects').click();
-  await page.getByTestId('asset-create').click();
-  await markLot(page, island, 2, 2);
-  await page.getByTestId('create-prompt').fill('a tall crystal obelisk');
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
-  await expect(page.getByTestId('studio-name')).toBeVisible();
-  await page.getByTestId('studio-finish').click();
-  await page.keyboard.press('Escape');
+  const design = await makeDesign(page, 'a tall crystal obelisk');
+  await placeFromWorkshop(page, island, design);
   await page.getByTestId('edit-save').click();
   await expect(page.getByTestId('editor')).toHaveCount(0);
 
@@ -804,6 +789,7 @@ test('another player reports a creation: it is covered up for them, with no play
   await page.screenshot({ path: 'e2e/shots/65-report.png' });
   await Promise.all([page.waitForEvent('load'), page.getByTestId('report-offensive').click()]);
   await page.waitForFunction(() => ((window as unknown as { __engine?: { frames: number } }).__engine?.frames ?? 0) > 20);
+  await page.getByTestId('island-entry').waitFor({ state: 'hidden' });
   await pick();
   await expect(page.locator('.card__title')).toHaveText('Hidden design');
   await expect(page.getByTestId('card-hidden')).toBeVisible();

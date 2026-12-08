@@ -108,6 +108,9 @@ it.each(['civic', 'nature'] as const)('recovers a previously placed %s museum wi
   expect(free.visitorsToday).toBeGreaterThan(0);
   expect(free.offers[0].soldToday).toBeGreaterThan(0);
   expect(free.revenueToday).toBe(0);
+  // Walking in for free is a visit, not a sale: it fills neither the grade gauge nor the sales request.
+  expect(free.salesToday).toBe(0);
+  expect((await economy()).ownerNet[viewer]?.salesToday ?? 0).toBe(0);
   await act('price', { offerId: ticket.id, price: 2 });
   viewer = 'visitor';
   await act('staff', { delta: -1 }, 403);

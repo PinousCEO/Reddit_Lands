@@ -284,6 +284,44 @@ const crates = (): GeoBuilder => {
   return b;
 };
 
+/** Where the print sits on the photo frame's easel: center, backward lean and picture size, in the prop's own space. */
+export const PHOTO_FRAME_PICTURE = { y: 0.8, z: 0.02, lean: -0.16, front: 0.031, width: 0.62, height: 0.413 } as const;
+
+/** An artist's easel holding a framed print, with a brass plaque on the ledge and a pot of flowers at its foot. */
+const photoFrame = (): GeoBuilder => {
+  const b = new GeoBuilder();
+  const { y, z, lean } = PHOTO_FRAME_PICTURE;
+  const leg = (from: THREE.Vector3, to: THREE.Vector3, r0: number, r1: number) => {
+    const d = to.clone().sub(from);
+    const len = d.length();
+    const mid = from.clone().add(to).multiplyScalar(0.5);
+    b.add(cyl(r1, r0, len, 7), WOOD, xf(mid.x, mid.y, mid.z, Math.atan2(d.z, d.y), 0, -Math.atan2(d.x, d.y)), { shade: [0.82, 1.06] });
+  };
+  for (const sx of [-1, 1]) {
+    leg(new THREE.Vector3(sx * 0.25, 0, 0.1), new THREE.Vector3(sx * 0.17, 1.18, -0.12), 0.028, 0.021);
+    b.add(cyl(0.032, 0.034, 0.03, 8), WOOD_DARK, xf(sx * 0.25, 0.015, 0.1));
+  }
+  leg(new THREE.Vector3(0, 0, -0.36), new THREE.Vector3(0, 1.1, -0.1), 0.024, 0.019);
+  b.add(rbox(0.5, 0.028, 0.028, 0.008), WOOD_DARK, xf(0, 0.26, 0.052));
+  // The ledge the frame stands on, with a lip that keeps it from sliding off.
+  b.add(rbox(0.76, 0.035, 0.12, 0.01), WOOD, xf(0, 0.483, 0.07), { shade: [0.9, 1.06] });
+  b.add(rbox(0.76, 0.03, 0.014, 0.006), WOOD_DARK, xf(0, 0.51, 0.128));
+  b.add(rbox(0.19, 0.05, 0.012, 0.005), '#d6aa58', xf(0, 0.468, 0.137));
+  for (const sx of [-1, 1]) b.add(ball(0.006, 0), '#8f6a33', xf(sx * 0.075, 0.468, 0.144));
+  // Painted frame, gilded lip and a cream mat. The print lies on the mat (PHOTO_FRAME_PICTURE).
+  b.add(rbox(0.8, 0.6, 0.05, 0.02), '#2f6f73', xf(0, y, z, lean), { shade: [0.88, 1.05] });
+  b.add(rbox(0.7, 0.5, 0.054, 0.008), '#d9b06a', xf(0, y, z, lean));
+  b.add(rbox(0.665, 0.465, 0.056, 0.004), '#fbf2e0', xf(0, y, z, lean));
+  b.add(ball(0.03, 1), '#d9b06a', xf(0, y + 0.31 * Math.cos(lean), z + 0.31 * Math.sin(lean)));
+  // A terracotta pot of daisies at the foot of the easel.
+  b.add(cyl(0.075, 0.055, 0.12, 12), '#d98b6a', xf(0.3, 0.06, 0.26), { shade: [0.85, 1.05] });
+  b.add(cyl(0.08, 0.08, 0.018, 12), '#e7a184', xf(0.3, 0.12, 0.26));
+  b.add(blob(0.085, 1, 0.2, 7), '#7fb36c', xf(0.3, 0.19, 0.26, 0, 0, 0, 1, 0.8, 1), { sway: 0.4 });
+  for (const [dx, dz, c] of [[0.04, 0.03, '#fff3d6'], [-0.035, 0.04, '#f6a5b6'], [0.01, -0.045, '#fff3d6']] as const)
+    b.add(ball(0.022, 1), c, xf(0.3 + dx, 0.25, 0.26 + dz), { sway: 0.6 });
+  return b;
+};
+
 export const buildPropModel = (kind: PropKind): KitModel => {
   let b: GeoBuilder;
   let g: GeoBuilder | null = null;
@@ -338,6 +376,9 @@ export const buildPropModel = (kind: PropKind): KitModel => {
       break;
     case 'crates':
       b = crates();
+      break;
+    case 'photo_frame':
+      b = photoFrame();
       break;
   }
   const body = b.build();

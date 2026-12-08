@@ -20,6 +20,7 @@ export const buildingAction = (kv: KeyValueStore, postId: string, player: Proper
     const island = await getOrCreateIsland(kv, postId, now);
     const object = island.objects.find(o => o.id === input.objectId);
     if (!object) throw new PropertyTradeError('not_found', 'Building not found.');
+    if (island.rental?.objectId === object.id) throw new PropertyTradeError('forbidden','This shop is offered for rent.');
     await loadAssets(kv, [object.assetId]);
     const asset = getBuiltinAsset(object.assetId);
     if (asset?.category !== 'building' && asset?.category !== 'landmark')
@@ -75,5 +76,6 @@ export const buildingAction = (kv: KeyValueStore, postId: string, player: Proper
       }
     }
     const next = { ...island, revision, objects: island.objects.map(o => o.id === object.id ? updated : o), ...(claims ? { claims } : {}) };
+    if (next.coastalTrade && seller) next.coastChangedAt = now;
     return commitPropertyTrade(kv, island, next, expected, writes, player.id, paid, seller);
   });

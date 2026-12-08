@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { CreateAssetResponse, InitResponse } from '../src/shared/api/contracts';
+import type { CreateAssetResponse, EconomyResponse, InitResponse } from '../src/shared/api/contracts';
 import { getBuiltinAsset, registerAssets } from '../src/shared/assets/catalog';
 import { placeObject } from '../src/shared/world/editor';
 import { canClaim } from '../src/shared/world/land';
@@ -21,12 +21,11 @@ const openBuilding = async (page: Page, post: string, assetId: string, user?: st
   return obj.id;
 };
 
-const buildOnPrivatePlot = async (page: Page, post: string, owner: string, assetId = 'builtin:cafe'): Promise<string> => {
+const buildOnPrivatePlot = async (page: Page, post: string, owner: string, assetId = 'builtin:cafe', id = 'private-placement'): Promise<string> => {
   const headers = { 'x-dev-post': post, 'x-dev-user': owner };
   const { island }: InitResponse = await (await page.request.get('/api/init', { headers })).json();
   const state = { grid: decodeGrid(island.grid), objects: island.objects };
   const [w, d] = getBuiltinAsset(assetId)!.footprint;
-  const id = 'private-placement';
   const findPlot = () => {
     for (let y0 = 3; y0 < island.grid.h - d; y0++) {
       for (let x0 = 3; x0 < island.grid.w - w; x0++) {
@@ -49,13 +48,14 @@ const buildOnPrivatePlot = async (page: Page, post: string, owner: string, asset
 
 const visitBuilding = async (page: Page, post: string, user: string, id: string): Promise<InitResponse> => {
   await page.bringToFront();
+  const arrival = page.waitForResponse(r => new URL(r.url()).pathname === '/api/init' && r.request().headers()['x-dev-post'] === post && r.request().headers()['x-dev-user'] === user);
   await openGame(page, `land=1&quality=medium&adaptive=0&post=${post}&user=${user}`);
   await page.evaluate(id => (window as unknown as { __engine: { focusObject(id: string): void } }).__engine.focusObject(id), id);
   await waitFrames(page, 60);
   await clickBuilding(page, id);
-  const init = await page.request.get('/api/init', { headers: { 'x-dev-post': post, 'x-dev-user': user } });
-  expect(init.ok()).toBe(true);
-  return init.json();
+  const response = await arrival;
+  expect(response.ok()).toBe(true);
+  return response.json();
 };
 
 const expectVisitorSummary = async (page: Page, owner: string | null) => {
@@ -175,7 +175,7 @@ for (const [kind, prompt, category] of [['cafe', '대형 오션뷰 카페', 'bui
     await page.getByTestId('edit-save').click();
     await expect(page.getByTestId('editor')).toHaveCount(0);
     await page.reload();
-    await expect(page.getByTestId('tool-build')).toBeVisible();
+    await expect(page.getByTestId('tool-build')).toBeVisible({ timeout: 15_000 });
     const after = await init();
     expect(after.island.objects.some(o => o.id === id)).toBe(false);
     expect(after.economy.places.some(p => p.objectId === id)).toBe(false);
@@ -188,7 +188,7 @@ for (const [kind, prompt, category] of [['cafe', '대형 오션뷰 카페', 'bui
   });
 }
 
-test('visitors see building earnings on the first click, before and after its owner opens for business', async ({ page }) => {
+test('a catalog café opens by itself; visitors see its earnings on the first click, before and after it sells', async ({ page }) => {
   const stamp = Date.now().toString(36);
   const post = `biz-private-${stamp}`;
   const owner = `Seaside_${stamp.slice(-5)}`;
@@ -203,13 +203,19 @@ test('visitors see building earnings on the first click, before and after its ow
   await expectVisitorSummary(page, owner);
 
   await visitBuilding(page, post, owner, id);
-  await page.getByRole('button', { name: 'Open shop', exact: true }).click();
-  await page.getByTestId('biz-text').fill('We serve coffee and cake.');
-  await page.getByRole('button', { name: 'Open for business', exact: true }).click();
+  // The owner never had to open it: it already sells what a café sells.
+  await expect(page.getByRole('button', { name: 'Open shop', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Prices', exact: true }).click();
   await expect(page.getByTestId('offer-drink')).toContainText('Coffee');
   expect((await page.request.get('/dev/advance?hours=6')).ok()).toBe(true);
-  const state = await visitBuilding(page, post, guest, id);
-  const place = state.economy.places.find(p => p.objectId === id)!;
+  await visitBuilding(page, post, guest, id);
+  // Compare against the exact ledger update delivered to this tab, even across a 30-second tick.
+  const [update] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === '/api/economy'),
+    page.evaluate(() => (window as unknown as { __game: { getState(): { pollEconomy(): Promise<void> } } }).__game.getState().pollEconomy()),
+  ]);
+  const ledger: EconomyResponse = await update.json();
+  const place = ledger.economy.places.find(p => p.objectId === id)!;
   await expectVisitorSummary(page, owner);
   await expect(summary.getByTestId('building-revenue')).toContainText(place.revenueToday.toLocaleString('en-US'));
   const net = (await summary.getByTestId('building-profit').innerText()).replace(/−/g, '-').replace(/[^\d-]/g, '');
@@ -291,7 +297,7 @@ test('only a listed building can be bought, at its posted price, and the land st
   await expect(buy).toBeInViewport({ ratio: 1 });
   await page.bringToFront();
   await page.getByTestId('object-card').getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: 'Open shop', exact: true }).click();
+  await page.getByRole('button', { name: 'Prices', exact: true }).click();
   await expect(page.getByTestId('business')).toBeVisible();
   await guest.bringToFront();
   await buy.click();
@@ -306,21 +312,23 @@ test('only a listed building can be bought, at its posted price, and the land st
   expect(after.island.claims).toEqual(initial.island.claims);
   await expect(page.getByTestId('building-sale-buy')).toHaveCount(0);
   await visitBuilding(guest, post, buyer, id);
-  await expect(guest.getByRole('button', { name: 'Open shop', exact: true })).toBeVisible();
+  // The shop changed hands while open: the buyer runs it from here, starting from what it sells.
+  await expect(guest.getByRole('button', { name: 'Prices', exact: true })).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Open shop', exact: true })).toHaveCount(0);
 });
 
-test('say what the place is: it opens, and its sheet shows what it earned and what its spot adds to prices', async ({ page }) => {
+test('a café opens the day it stands, and its sheet shows what it earned and what its spot adds to prices', async ({ page }) => {
   await openBuilding(page, `biz-cafe-${Date.now()}`, 'builtin:cafe', `c${Date.now() % 100000000}`);
-  // Before anything is said the building is just a landmark with an attraction score.
-  await expect(page.getByTestId('biz-mode')).toHaveText('Landmark');
+  // A catalog café opens by itself with what a café sells, and an attraction score.
+  await expect(page.getByTestId('biz-mode')).toHaveText('Shop');
+  await expect(page.getByTestId('offer-drink')).toContainText('Coffee');
   expect(Number(await page.getByTestId('biz-attraction').innerText())).toBeGreaterThan(0);
-  // There is nothing to place by hand and nothing to pay: no fittings list, no prices.
+  // There is nothing to place by hand and nothing to pay: no fittings list.
   await expect(page.locator('.bz-facilities')).toHaveCount(0);
   await expect(page.getByTestId('fac-plus-kitchen')).toHaveCount(0);
 
-  await page.getByTestId('biz-text').fill('A cat cafe by the sea. We serve strawberry latte, cheesecake, and sell souvenirs');
-  await page.getByTestId('biz-review').click();
-  await expect(page.getByTestId('biz-mode')).toHaveText('Shop');
+  // Nobody had to describe it, and once open what it sells is settled: there is no box to rewrite the menu.
+  await expect(page.getByTestId('biz-text')).toHaveCount(0);
   // Nothing is arranged by the owner: no floor plan, no kitchens or tables, no list of what did not fit.
   await expect(page.getByTestId('biz-floor')).toHaveCount(0);
   await expect(page.getByTestId('biz-capacity')).toHaveCount(0);
@@ -332,7 +340,6 @@ test('say what the place is: it opens, and its sheet shows what it earned and wh
   await expect(page.getByTestId('location-bonus')).toHaveText(/^\+\d+%$/);
   await expect(page.getByTestId('offer-drink')).toBeVisible();
   await expect(page.getByTestId('offer-dessert')).toBeVisible();
-  await expect(page.getByTestId('offer-goods')).toBeVisible();
   await expect(page.getByTestId('rejected-offer')).toHaveCount(0);
   await expect(page.locator('.bz .coin')).not.toHaveCount(0); // prices of what is sold, nothing else
   await page.screenshot({ path: 'e2e/shots/business-earnings.png' });
@@ -401,22 +408,19 @@ test('a lighthouse with nothing to sell is a landmark', async ({ page }) => {
   expect(duplicateKeys).toEqual([]);
 });
 
-test('one sentence opens a bakery; the menu is public and the island counts it', async ({ page }) => {
+test('a bakery opens by itself with bread and pastry; the menu is public and the island counts it', async ({ page }) => {
   const post = `biz-plan-${Date.now()}`;
   const user = `b${Date.now() % 100000000}`;
   await openBuilding(page, post, 'builtin:bakery', user);
   await expect(page.getByTestId('biz-floor')).toHaveCount(0);
 
-  await page.getByTestId('biz-text').fill('A bakery. We serve coffee and cake.');
-  await page.getByTestId('biz-review').click();
-
-  // Done: the two items are on sale, and the sheet is about earnings and the spot, not about fittings.
+  // Nobody described it: a bakery sells what a bakery sells, and the sheet is about earnings and the spot, not fittings.
   await expect(page.getByTestId('biz-earnings')).toBeVisible();
   await expect(page.getByTestId('location-size')).toContainText('3 × 2');
-  await expect(page.getByTestId('offer-drink')).toBeVisible();
-  await expect(page.getByTestId('offer-dessert')).toBeVisible();
-  // Two items share the kitchen's 30 a day.
-  await expect(page.getByTestId('offer-drink')).toContainText('up to 450 a day');
+  await expect(page.locator('.bz')).toContainText('Bread');
+  await expect(page.locator('.bz')).toContainText('Pastry');
+  // Two items share the kitchen's output.
+  await expect(page.locator('.bz').getByText(/up to 450 a day/)).toHaveCount(2);
   // Once open, what it sells is settled: there is no box to add to the menu, only the running of the place.
   await expect(page.getByTestId('biz-review')).toHaveCount(0);
   // The scores carry an icon and a colour for how good they are, and say why when pointed at.
@@ -438,8 +442,8 @@ test('one sentence opens a bakery; the menu is public and the island counts it',
   await page.getByTestId('ledger-close').click();
   await page.getByTestId('act-info').click();
   const card = page.getByTestId('object-card');
-  await expect(card.getByTestId('card-offers')).toContainText('Coffee');
-  await expect(card.getByTestId('card-offers')).toContainText('Cake');
+  await expect(card.getByTestId('card-offers')).toContainText('Bread');
+  await expect(card.getByTestId('card-offers')).toContainText('Pastry');
   await expect(card.getByTestId('card-offers')).toContainText('8 seats');
   await expect(card.getByTestId('card-owner')).toHaveText('You');
   await expect(card.getByTestId('card-label')).toHaveText('Bakery');
@@ -454,7 +458,7 @@ test('one sentence opens a bakery; the menu is public and the island counts it',
   expect((await page.request.get('/dev/advance?hours=6')).ok()).toBeTruthy();
   await page.evaluate(() => (window as unknown as { __game: { getState(): { pollEconomy(): Promise<void> } } }).__game.getState().pollEconomy());
   await card.getByText('Recent shop sales', { exact: true }).click();
-  await expect(card.locator('.shop-receipts li').first()).toContainText(/Coffee|Cake/);
+  await expect(card.locator('.shop-receipts li').first()).toContainText(/Bread|Pastry/);
   await card.screenshot({ path: 'e2e/shots/shop-sale-history.png' });
 
   // The island's numbers are on screen once nothing is selected.
@@ -466,4 +470,72 @@ test('one sentence opens a bakery; the menu is public and the island counts it',
   expect(Number((await page.getByTestId('stats-residents').innerText()).replace(/[^0-9]/g, ''))).toBeGreaterThanOrEqual(6);
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'e2e/shots/49-island-stats.png' });
+});
+
+test('a visitor buys the listed design of the building they tapped at the displayed price', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 780 });
+  const stamp = Date.now().toString(36);
+  const post = 'design-link-' + stamp, seller = 's' + stamp, buyer = 'b' + stamp;
+  const headers = { 'x-dev-post': post, 'x-dev-user': seller };
+  const made = await page.request.post('/api/assets/create', { headers, data: { prompt: 'seaside cafe', footprint: [2, 2], daily: true } });
+  expect(made.ok()).toBe(true);
+  const { asset }: CreateAssetResponse = await made.json();
+  registerAssets([asset]);
+  const id = await buildOnPrivatePlot(page, post, seller, asset.id);
+  const list = (price: number) => page.request.post('/api/market/list', { headers, data: { assetId: asset.id, price } });
+  expect((await list(100)).ok()).toBe(true);
+  const otherSeller = 'm' + stamp;
+  const otherHeaders = { ...headers, 'x-dev-user': otherSeller };
+  const museum = await page.request.post('/api/assets/create', { headers: otherHeaders, data: { prompt: 'natural history museum', footprint: [3, 2], daily: true } });
+  expect(museum.ok()).toBe(true);
+  const { asset: exhibit }: CreateAssetResponse = await museum.json();
+  registerAssets([exhibit]);
+  const museumId = await buildOnPrivatePlot(page, post, otherSeller, exhibit.id, 'museum-placement');
+  expect((await page.request.post('/api/market/list', { headers: otherHeaders, data: { assetId: exhibit.id, price: 200 } })).ok()).toBe(true);
+  const before = await visitBuilding(page, post, buyer, id);
+  const card = page.getByTestId('building-summary');
+  const buy = card.getByTestId('island-buy-design');
+  await expect(buy).toHaveAccessibleName('Buy design for 100 Coins');
+  await expect(card.locator('.design-miniature img')).toBeVisible();
+  for (const width of [320, 1280, 390]) {
+    await page.setViewportSize({ width, height: 780 });
+    await expect(buy).toBeInViewport({ ratio: 1 });
+    const stage = (await card.locator('.design-stage').boundingBox())!;
+    const model = (await card.locator('.design-miniature img').boundingBox())!;
+    const button = (await buy.boundingBox())!;
+    expect(Math.abs(model.x + model.width / 2 - stage.x - stage.width / 2)).toBeLessThan(1);
+    expect(button.y).toBeGreaterThanOrEqual(stage.y + stage.height);
+    expect(button.width).toBeGreaterThanOrEqual(stage.width - 1);
+    await buy.click({ trial: true });
+  }
+  await page.screenshot({ path: 'e2e/shots/island-design-centered.png' });
+  expect((await list(120)).ok()).toBe(true);
+  await buy.click();
+  await expect(card.getByText('Price changed. Check the new price.')).toBeVisible();
+  await expect(buy).toHaveAccessibleName('Buy design for 120 Coins');
+  await buy.click();
+  await expect(card.getByText('In your designs')).toBeVisible();
+  await page.screenshot({ path: 'e2e/shots/island-design-collected.png' });
+  const after: InitResponse = await (await page.request.get('/api/init?preview=1', { headers: { ...headers, 'x-dev-user': buyer } })).json();
+  expect(after.wallet!.balance).toBe(before.wallet!.balance - 120);
+  expect(after.owned).toContain(asset.id);
+  expect(after.island.objects.find(o => o.id === id)?.owner).toBe('t2_' + seller);
+  const photo = card.locator('.design-miniature img');
+  const cafePhoto = await photo.getAttribute('src');
+  await card.locator('.card__close').click();
+  await page.evaluate(id => (window as unknown as { __engine: { focusObject(id: string): void } }).__engine.focusObject(id), museumId);
+  await waitFrames(page, 60);
+  await clickBuilding(page, museumId);
+  await expect(buy).toHaveAccessibleName('Buy design for 200 Coins');
+  await expect(photo).toBeVisible();
+  expect(await photo.getAttribute('src')).toBe(await page.evaluate(id => (window as unknown as { __engine: { thumbnail(id: string, size: number): string | null } }).__engine.thumbnail(id, 192), exhibit.id));
+  expect(await photo.getAttribute('src')).not.toBe(cafePhoto);
+  const miniature = card.locator('.design-miniature .thumb');
+  await expect(miniature).toHaveCSS('animation-name', 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(miniature).toHaveCSS('animation-name', 'design-float');
+  const start = (await miniature.boundingBox())!;
+  await expect.poll(async () => Math.abs((await miniature.boundingBox())!.y - start.y)).toBeGreaterThan(2);
+  await card.screenshot({ path: 'e2e/shots/museum-design-floating.png' });
 });

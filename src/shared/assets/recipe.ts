@@ -597,7 +597,7 @@ export const mockRecipeFromText = (description: string, category: 'nature' | 'de
       ],
     };
   }
-  if (has('bench', 'seat', 'swing')) {
+  if (has('bench', 'chair', 'seat', 'sofa', 'stool', '벤치', '의자', '소파', 'swing')) {
     return {
       footprint: [1, 1],
       parts: [

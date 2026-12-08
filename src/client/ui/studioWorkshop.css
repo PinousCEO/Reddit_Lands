@@ -1,0 +1,372 @@
+/* The Studio workshop: a craft room over the island. Size on a cutting mat, the order on paper, the piece on a turntable. */
+.ws-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse 80% 70% at 50% 50%, rgba(28, 54, 58, 0.35), rgba(18, 36, 40, 0.68));
+  -webkit-backdrop-filter: blur(5px) saturate(0.85);
+  backdrop-filter: blur(5px) saturate(0.85);
+  animation: ws-veil 380ms ease both;
+  user-select: none;
+}
+@keyframes ws-veil { from { opacity: 0; } }
+
+.ws-room {
+  position: relative;
+  width: min(1100px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 44px 26px 22px;
+  border-radius: 10px 10px 22px 22px;
+  background:
+    radial-gradient(ellipse 120% 60% at 50% 0%, rgba(255, 255, 255, 0.55), transparent 60%),
+    linear-gradient(#fbf4e4, #f4e8cf);
+  box-shadow: 0 2px 0 rgba(255, 255, 255, 0.7) inset, 0 30px 60px -20px rgba(10, 24, 26, 0.6);
+  color: var(--ink);
+  animation: ws-room 520ms cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+@keyframes ws-room { from { opacity: 0; transform: translateY(30px) scale(0.96); } }
+.ws-awning { height: 26px; border-radius: 10px 10px 0 0; }
+
+.ws-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 18px; }
+.ws-head small { font: 800 11px/1 var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--coral-deep); }
+.ws-head h2 {
+  margin: 4px 0 6px;
+  font-family: var(--display);
+  font-variation-settings: 'opsz' 96, 'SOFT' 100, 'WONK' 1;
+  font-weight: 700;
+  font-size: clamp(26px, 4vw, 38px);
+  line-height: 1;
+  letter-spacing: -0.025em;
+}
+.ws-head p { margin: 0; max-width: 560px; font-size: 14px; line-height: 1.45; color: var(--ink-soft); }
+.ws-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fffaf0;
+  box-shadow: var(--shadow);
+}
+.ws-close svg { width: 18px; height: 18px; }
+
+.ws-body {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.2fr) minmax(220px, 0.9fr);
+  gap: 22px;
+  align-items: start;
+}
+/* The idea chips scroll sideways inside their column instead of widening it under the turntable. */
+.ws-body > * { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+
+/* The cutting mat. */
+.ws-bench { display: grid; gap: 10px; }
+.ws-size { display: flex; justify-content: space-between; align-items: baseline; }
+.ws-size span { font: 800 11px/1 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft); }
+.ws-size b { font: 700 22px/1 var(--display); font-variant-numeric: tabular-nums; }
+.ws-mat {
+  --cell: calc(100% / var(--n));
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  background:
+    linear-gradient(90deg, rgba(57, 92, 74, 0.16) 1px, transparent 1px) 0 0 / var(--cell) var(--cell),
+    linear-gradient(rgba(57, 92, 74, 0.16) 1px, transparent 1px) 0 0 / var(--cell) var(--cell),
+    linear-gradient(135deg, #3f6f5c, #355f50);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.25), 0 3px 0 #2a4b3f, 0 14px 24px -14px rgba(20, 40, 34, 0.8);
+  cursor: crosshair;
+  touch-action: none;
+  outline: none;
+  overflow: hidden;
+}
+.ws-mat:focus-visible { box-shadow: 0 0 0 3px #efbd57, inset 0 2px 8px rgba(0, 0, 0, 0.25); }
+.ws-mat__cut {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--w) * 100% / var(--n));
+  height: calc(var(--d) * 100% / var(--n));
+  border-radius: 4px;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.28) 1px, transparent 1px) 0 0 / calc(100% / var(--w)) calc(100% / var(--d)),
+    linear-gradient(rgba(255, 255, 255, 0.28) 1px, transparent 1px) 0 0 / calc(100% / var(--w)) calc(100% / var(--d)),
+    linear-gradient(160deg, #a5d98a, #79b96d);
+  box-shadow: 0 0 0 2px #fff6dd, 0 0 22px 4px rgba(255, 238, 180, 0.55);
+  transition: width 160ms cubic-bezier(0.2, 1.4, 0.4, 1), height 160ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.ws-mat--water .ws-mat__cut {
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.3) 1px, transparent 1px) 0 0 / calc(100% / var(--w)) calc(100% / var(--d)),
+    linear-gradient(rgba(255, 255, 255, 0.3) 1px, transparent 1px) 0 0 / calc(100% / var(--w)) calc(100% / var(--d)),
+    linear-gradient(160deg, #8fd6dd, #4ea2b8);
+}
+.ws-mat__cut::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 5px;
+  border: 2px dashed rgba(255, 246, 221, 0.9);
+  animation: ws-ants 1.2s linear infinite;
+  -webkit-mask: linear-gradient(#000 0 0);
+}
+@keyframes ws-ants { to { transform: rotate(0.0001deg); border-color: rgba(255, 220, 140, 0.95); } }
+.ws-mat__label {
+  position: absolute;
+  /* Small cuts would hide the label behind the mat's edge: it then sits just past the cut. */
+  left: max(calc(var(--w) * 100% / var(--n)), 58px);
+  top: max(calc(var(--d) * 100% / var(--n)), 32px);
+  transform: translate(-100%, -100%) translate(-6px, -6px);
+  padding: 4px 9px;
+  border-radius: 8px;
+  font: 800 15px/1 var(--display);
+  color: #294c43;
+  background: #fff6dd;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: left 160ms cubic-bezier(0.2, 1.4, 0.4, 1), top 160ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.ws-hint { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-soft); }
+
+/* The order. */
+.ws-order { display: grid; gap: 10px; }
+.ws-order .studio__judge { margin: 0; }
+
+/* The turntable. */
+.ws-turn { display: grid; gap: 12px; }
+.ws-stage {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  min-height: 280px;
+  padding: 18px 14px;
+  border-radius: 18px;
+  text-align: center;
+  background: radial-gradient(ellipse 70% 40% at 50% 78%, rgba(120, 84, 50, 0.22), transparent 70%), #fffaf0;
+  box-shadow: inset 0 0 0 1px rgba(74, 52, 36, 0.12);
+  overflow: hidden;
+}
+.ws-stage p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-soft); max-width: 260px; }
+.ws-stage__disc {
+  width: 150px;
+  height: 46px;
+  border-radius: 50%;
+  background: repeating-radial-gradient(ellipse at center, #c99b67 0 5px, #b98a58 5px 9px);
+  box-shadow: 0 6px 0 #8f6a44, 0 14px 20px -8px rgba(60, 40, 20, 0.6);
+}
+.ws-stage__disc--spin { animation: ws-spin 2.6s linear infinite; }
+@keyframes ws-spin { to { filter: hue-rotate(10deg); background-position: 20px 0; } }
+.ws-stage--working .work-dial { transform: scale(1.4); margin: 10px 0 6px; }
+.ws-stage--working strong { font: 700 20px/1.1 var(--display); }
+.ws-stage__prompt { font-style: italic; }
+.ws-stage--ready h3 { margin: 4px 0 0; font: 700 22px/1.1 var(--display); }
+.ws-stage__model {
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: zoom-in;
+  animation: ws-float 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 14px 14px rgba(60, 40, 20, 0.35));
+}
+@keyframes ws-float { 50% { transform: translateY(-6px) rotate(1.5deg); } }
+.ws-stage__burst {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  width: 420px;
+  height: 420px;
+  margin: -210px 0 0 -210px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgba(239, 189, 87, 0.28) 0deg 8deg, transparent 8deg 22deg);
+  -webkit-mask-image: radial-gradient(circle, #000 20%, transparent 65%);
+  mask-image: radial-gradient(circle, #000 20%, transparent 65%);
+  animation: ws-rays 20s linear infinite;
+  pointer-events: none;
+}
+@keyframes ws-rays { to { rotate: 360deg; } }
+.ws-stage__facts { font-weight: 700; color: var(--ink) !important; }
+.ws-needs { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 650; color: var(--ink-soft); }
+.ws-needs__tiles { display: grid; grid-template-columns: repeat(6, 9px); gap: 2px; }
+.ws-needs__tiles i { width: 9px; height: 9px; border-radius: 2px; background: #8cc47c; box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.15); }
+.ws-needs__tiles i.is-sea { background: #5aa9c0; }
+.ws-stage__actions { display: flex; gap: 8px; margin-top: 6px; }
+.ws-stage__actions .studio__go { width: auto; min-width: 150px; height: 48px; padding: 0 28px; position: relative; z-index: 1; }
+.ws-stage__actions .studio__ghost { height: 48px; padding: 0 18px; }
+.ws-stage small { font-size: 12px; color: var(--ink-soft); }
+.ws-stage--failed strong { font: 700 20px/1.1 var(--display); color: #b1432f; }
+
+.ws-line { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ws-line li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; background: #fffaf0; box-shadow: inset 0 0 0 1px rgba(74, 52, 36, 0.1); font-size: 13px; }
+.ws-line li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-line__wait i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #efe2c8; font: 800 11px/1 var(--body); font-style: normal; }
+.ws-line__wait button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
+.ws-line__wait button svg { width: 12px; height: 12px; }
+.ws-line__ready button { display: flex; align-items: center; gap: 8px; width: 100%; font-weight: 700; text-align: left; }
+.ws-line__ready { box-shadow: inset 0 0 0 2px #efbd57 !important; }
+
+.ws-foot { margin: 16px 0 0; text-align: center; font-size: 12.5px; color: #3f6f5c; font-weight: 650; }
+
+/* Narrow screens: one column that scrolls; the mat stays big enough for a finger. */
+@media (max-width: 860px) {
+  .ws-room { padding: 40px 16px 18px; }
+  .ws-body { grid-template-columns: 1fr; gap: 16px; }
+  .ws-bench { grid-template-columns: minmax(0, 1fr); }
+  .ws-mat { width: min(100%, 230px); justify-self: center; }
+  .ws-head p { font-size: 13px; }
+  .ws-stage { min-height: 200px; }
+}
+
+/* A landscape phone: everything side by side in one screen, the Make button always in view. */
+@media (max-height: 520px) and (min-width: 600px) {
+  .ws-veil { padding: 6px 10px; }
+  .ws-room { padding: 20px 14px 10px; border-radius: 8px 8px 16px 16px; }
+  .ws-awning { height: 12px; }
+  .ws-awning::after { display: none; }
+  .ws-head { margin-bottom: 6px; }
+  .ws-head p, .ws-hint, .ws-foot, .ws-order .studio__judge, .ws-stage small { display: none; }
+  .ws-head h2 { margin: 2px 0 0; font-size: 20px; }
+  .ws-close { width: 38px; height: 38px; }
+  .ws-body { grid-template-columns: 132px minmax(0, 1fr) minmax(170px, 0.8fr); gap: 12px; }
+  .ws-bench { gap: 6px; }
+  .ws-size b { font-size: 16px; }
+  .ws-mat { width: 132px; justify-self: start; }
+  .ws-order { gap: 6px; }
+  .ws-order .studio__paper textarea { height: 48px; }
+  .ws-order .studio__go { height: 44px; }
+  .ws-stage { min-height: 0; padding: 8px; gap: 3px; }
+  .ws-stage__disc { width: 100px; height: 30px; }
+  .ws-stage__model :is(img, canvas) { width: 96px !important; height: 96px !important; }
+  .ws-stage--ready h3 { font-size: 17px; }
+  .ws-stage__actions .studio__go { height: 40px; min-width: 120px; }
+  .ws-stage__burst { width: 260px; height: 260px; margin: -130px 0 0 -130px; }
+  .ws-stage--working .work-dial { transform: none; margin: 2px 0; }
+}
+
+/* The corner notice for a piece in the workshop. */
+.ws-chip {
+  position: absolute;
+  z-index: 6;
+  top: calc(64px + var(--safe-t, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 5px 6px;
+  border-radius: 16px;
+  background: #fffaf0;
+  box-shadow: var(--shadow);
+  animation: ws-chip 480ms cubic-bezier(0.2, 1.5, 0.4, 1) both;
+  zoom: var(--ui, 1);
+}
+@keyframes ws-chip { from { opacity: 0; transform: translate(-50%, -16px) scale(0.85); } }
+.ws-chip__main { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 2px 10px 2px 4px; text-align: left; }
+.ws-chip__main > span:last-child { display: grid; min-width: 0; }
+.ws-chip__main b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-chip__main small { font-size: 11.5px; font-weight: 650; color: var(--ink-soft); }
+.ws-chip .work-dial { flex: none; }
+.ws-chip__thumb { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #f3e7cf; }
+.ws-chip--ready { box-shadow: 0 0 0 2px #efbd57, var(--shadow); animation: ws-chip 480ms cubic-bezier(0.2, 1.5, 0.4, 1) both, ws-ready 1.8s ease-in-out 600ms infinite; }
+@keyframes ws-ready { 50% { box-shadow: 0 0 0 5px rgba(239, 189, 87, 0.45), var(--shadow); } }
+.ws-chip--failed { box-shadow: 0 0 0 2px #e2806c, var(--shadow); }
+.ws-chip__more { padding: 3px 8px; border-radius: 10px; background: #efe2c8; font: 800 11px/1 var(--body); font-style: normal; white-space: nowrap; }
+.hud--editing .ws-chip { top: calc(76px + var(--safe-t, 0px)); }
+/* On a phone the top belongs to the island tag and the purse: the notice waits low on the right, clear of the medallions. */
+@media (max-width: 600px) {
+  .hud:not(.hud--editing) .ws-chip {
+    top: auto;
+    bottom: calc(126px + var(--safe-b, 0px));
+    left: auto;
+    right: 12px;
+    transform: none;
+    max-width: min(260px, calc(100vw - 104px));
+    animation: ws-note 480ms cubic-bezier(0.2, 1.5, 0.4, 1) both;
+  }
+}
+
+/* Unsaved building waiting in this browser: the Build button says Continue and carries a pulsing seal. */
+.dock__btn--draft { position: relative; }
+.dock__draft {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ffd36a;
+  border: 2px solid #fffaf0;
+  animation: event-fresh 2s ease-out infinite;
+}
+
+/* Notes that belong to the build panel sit just above it, whatever its height on this screen. */
+.ed-notes {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+.ed-notes > * { pointer-events: auto; }
+@media (max-height: 520px) and (min-width: 600px) {
+  .ed-notes { position: static; transform: none; width: auto; margin-bottom: 6px; }
+}
+.ed-why {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 10px 8px 14px;
+  border-radius: 14px;
+  background: #fff1e8;
+  color: #9b3d2b;
+  border: 1.5px solid #e9a58f;
+  font-weight: 700;
+  font-size: 13px;
+  box-shadow: var(--shadow);
+  white-space: normal;
+  animation: ws-note 360ms cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+.ed-why button {
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: #2f6b55;
+  color: #fff7e2;
+  font-weight: 750;
+}
+
+/* Unsaved building brought back after a reload. */
+.ed-restored {
+  position: relative;
+  margin: 0;
+  padding: 9px 16px;
+  border-radius: 14px;
+  background: #2f6b55;
+  color: #fff7e2;
+  font-weight: 700;
+  font-size: 13.5px;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+  animation: ws-note 480ms cubic-bezier(0.2, 1.5, 0.4, 1) both;
+  zoom: var(--ui, 1);
+}
+
+@keyframes ws-note { from { opacity: 0; transform: translateY(10px) scale(0.92); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-veil, .ws-room, .ws-chip, .ws-stage__disc--spin, .ws-stage__model, .ws-stage__burst, .ws-mat__cut::after { animation: none !important; }
+}

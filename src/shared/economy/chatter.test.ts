@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatterLine, neighborExchange, purchaseLine, visitLine, type ChatPlace } from './chatter';
+import { crownLine, chatterLine, neighborExchange, purchaseLine, tidyLine, visitLine, type ChatPlace } from './chatter';
 
 const shop = (over: Partial<ChatPlace> = {}, offer: Partial<ChatPlace['offers'][number]> = {}): ChatPlace => ({
   label: 'Flower Shop',
@@ -90,5 +90,27 @@ describe('what a buyer says', () => {
     expect(after(shop(), 8).every((l) => !l.includes('null'))).toBe(true);
     // Flowers are not food: nobody calls them delicious.
     expect(after(shop({ quality: 0.9 }), 8).every((l) => !/delicious/i.test(l))).toBe(true);
+  });
+});
+
+it('never doubles an article when a name brings its own', () => {
+  expect(tidyLine('I always slow down when I pass the The Last Fluke.')).toBe('I always slow down when I pass The Last Fluke.');
+  expect(tidyLine('Wait till you see the Tide Clock from this side.')).toBe('Wait till you see the Tide Clock from this side.');
+  expect(tidyLine('the Theatre is open')).toBe('the Theatre is open');
+});
+
+describe("a champion's place", () => {
+  it('passers-by and buyers say the owner holds an island crown', () => {
+    const place = { label: 'Tide Cafe', licensed: true, isNew: false, quality: 0.6, attraction: 30,
+      offers: [{ name: 'Coffee', price: 9, dear: 0.3, soldOut: false, free: false }],
+      crown: [{ game: 'fishing' as const, detail: 'Sea bass · 68 cm' }] };
+    const said = Array.from({ length: 60 }, (_, seed) => chatterLine({ place, mode: 'walk', hour: 12 }, seed));
+    const about = said.filter(line => /fishing|68 cm sea bass/.test(line));
+    // Often enough to be noticed, not every line.
+    expect(about.length).toBeGreaterThan(8);
+    expect(about.length).toBeLessThan(40);
+    expect(said.some(line => line.includes('a 68 cm sea bass'))).toBe(true);
+    expect(chatterLine({ place: { ...place, crown: undefined }, mode: 'walk', hour: 12 }, 1)).not.toMatch(/champion|record/);
+    expect(crownLine({ game: 'golf', detail: 'Level 7' }, 'Tide Cafe', 0, true)).toMatch(/golf/i);
   });
 });

@@ -23,6 +23,7 @@ const DioramaShader = {
     uSaturation: { value: 1.1 },
     uContrast: { value: 1.04 },
     uVignette: { value: 0.11 },
+    uResidentFocus: { value: new THREE.Vector3(.5, .5, 0) },
     uTime: { value: 0 },
   },
   vertexShader: /* glsl */ `
@@ -42,6 +43,7 @@ const DioramaShader = {
     uniform float uSaturation;
     uniform float uContrast;
     uniform float uVignette;
+    uniform vec3 uResidentFocus;
     uniform float uTime;
     varying vec2 vUv;
 
@@ -89,6 +91,14 @@ const DioramaShader = {
       vec2 q = vUv - 0.5;
       float vig = smoothstep(0.35, 0.95, length(q * vec2(1.0, 1.15)));
       col = mix(col, col * mix(vec3(1.0), uShadowTint, 0.55), vig * uVignette);
+
+      // Leave the selected figure in the island's own light. Ease the surrounding scenery into shade.
+      if (uResidentFocus.z > .001) {
+        vec2 offset = (vUv - uResidentFocus.xy) * vec2(uTexel.y / uTexel.x, .84);
+        float shade = smoothstep(.10, .47, length(offset)) * uResidentFocus.z;
+        vec3 dusk = mix(vec3(dot(col, vec3(.213, .715, .072))), col, .78) * vec3(.42, .49, .50);
+        col = mix(col, dusk, shade);
+      }
 
       // A touch of paper grain to hide banding in the soft gradients.
       col += (hash(gl_FragCoord.xy + uTime * 60.0) - 0.5) * 0.012;

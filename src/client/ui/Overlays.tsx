@@ -17,13 +17,14 @@ type Anchor = { tx: number; tz: number; lift: number };
  * child carries its anchor in data attributes; positions are written straight
  * to the DOM every frame so the camera can move without re-rendering React.
  */
-const useAnchored = (): React.RefObject<HTMLDivElement | null> => {
+const useAnchored = (declutter = false): React.RefObject<HTMLDivElement | null> => {
   const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const step = (): void => {
       const engine = window.__engine;
       const root = ref.current;
       if (!engine || !root) return;
+      const shown: HTMLElement[] = [];
       for (const el of Array.from(root.children) as HTMLElement[]) {
         const pos = engine.screenAtTile(Number(el.dataset.tx), Number(el.dataset.tz), Number(el.dataset.lift));
         if (!pos) {
@@ -33,19 +34,33 @@ const useAnchored = (): React.RefObject<HTMLDivElement | null> => {
         el.style.visibility = 'visible';
         el.style.left = `${pos.x}px`;
         el.style.top = `${pos.y}px`;
+        shown.push(el);
+      }
+      if (!declutter) return;
+      // Children come in priority order. A tag that would cover one already shown steps out until there is room.
+      const kept: DOMRect[] = [];
+      for (const el of shown) {
+        const box = el.getBoundingClientRect();
+        const clash = kept.some(k => box.left < k.right + 4 && k.left < box.right + 4 && box.top < k.bottom + 2 && k.top < box.bottom + 2);
+        el.style.visibility = clash ? 'hidden' : 'visible';
+        if (!clash) kept.push(box);
       }
     };
     return onIslandFrame(step);
-  }, []);
+  }, [declutter]);
   return ref;
 };
 
 const anchorProps = (a: Anchor): Record<string, number> => ({ 'data-tx': a.tx, 'data-tz': a.tz, 'data-lift': a.lift });
 
-/** Build mode: a name tag over every piece of land, so it is clear whose it is. */
-export const LandLabels = ({ island, quiet = false }: { island: IslandDTO; quiet?: boolean }) => {
+/**
+ * Build mode: a name tag over each owner's land, so it is clear whose it is. Tags never pile up: the player's own
+ * comes first, then the largest pieces, and a tag that would cover another waits until zooming in makes room.
+ * Outside the Land tab they are softer, so they do not compete with what is being built.
+ */
+export const LandLabels = ({ island, quiet = false, soft = false }: { island: IslandDTO; quiet?: boolean; soft?: boolean }) => {
   const me = useGame((s) => s.viewer?.userId ?? null);
-  const ref = useAnchored();
+  const ref = useAnchored(true);
   const claims = island.claims ?? [];
   // A player's land may have been bought in several pieces: it gets one label, over its largest piece.
   const mine = claims.filter((c) => c.owner === me).sort((a, b) => b.w * b.d - a.w * a.d)[0];
@@ -55,16 +70,17 @@ export const LandLabels = ({ island, quiet = false }: { island: IslandDTO; quiet
     const seen = others.get(c.owner);
     if (!seen || c.w * c.d > seen.w * seen.d) others.set(c.owner, c);
   }
+  const ranked = [...others.values()].sort((a, b) => b.w * b.d - a.w * a.d);
   // While an object is selected its own controls are what matters: the land labels step aside.
   if (quiet) return null;
   return (
-    <div className="anchors" ref={ref}>
+    <div className={'anchors' + (soft ? ' anchors--soft' : '')} ref={ref}>
       {mine && (
         <span className="land-tag is-mine" data-testid="land-tag-mine" {...anchorProps({ tx: mine.x0 + mine.w / 2, tz: mine.y0 + mine.d / 2, lift: 0.5 })}>
           {t('land.tag.mine')}
         </span>
       )}
-      {[...others.values()].map((c) => (
+      {ranked.map((c) => (
         <span key={c.id} className="land-tag" style={{ ['--owner' as string]: ownerColor(c.owner) }} data-testid="land-tag-other" {...anchorProps({ tx: c.x0 + c.w / 2, tz: c.y0 + c.d / 2, lift: 0.5 })}>
           <i aria-hidden />
           u/{c.ownerName}

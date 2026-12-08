@@ -38,7 +38,7 @@ export const noteGrowth = async (kv: KeyValueStore, postId: string, economy: Eco
   const growth: Growth = stored && Number.isFinite(stored.peak) && stored.reached ? stored : { peak: 0, reached: {} };
   if (economy.population <= growth.peak) return growth;
   const before = levelFor(growth.peak), after = levelFor(economy.population);
-  const owners = [...new Set(economy.places.flatMap(p => p.licensed && p.operatorId ? [p.operatorId] : []))];
+  const owners = [...new Set([...(economy.growthContributors ?? []), ...economy.places.flatMap(p => p.operatorId && (p.licensed || p.residents > 0 || (p.coastalBusiness && p.revenueToday > 0)) ? [p.operatorId] : [])])];
   const next: Growth = { peak: economy.population, reached: { ...growth.reached } };
   for (let level = before + 1; level <= after; level++) next.reached[level] = { day: economy.day, owners };
   await kv.set(growthKey(postId), JSON.stringify(next));
@@ -61,10 +61,11 @@ const load = async (kv: KeyValueStore, island: IslandDTO, economy: EconomyDTO, u
   if (!userId) return { board: { ...base, grants: [], requests: [], bonus: { amount: bonusReward(level), claimed: false } }, growth, record: null, recordRaw: undefined, grantsRaw: undefined, collected: [] };
 
   const [recordRaw, builtRaw, grantsRaw] = await kv.getMany([requestsKey(island.id, userId), builtKey(island.id, userId), grantsKey(island.id, userId)]);
-  const kinds = requestKindsFor(island.seed, economy.day);
   const days = ownerDays(economy, userId, Number(builtRaw) === economy.day);
   let record = parse<RequestRecord>(recordRaw ?? undefined);
   let raw = recordRaw ?? undefined;
+  // Asked of what the owner can do when the day's requests are first fixed (no variety of a one-item shop).
+  let kinds = requestKindsFor(island.seed, economy.day, days.offers);
   if (!record || record.day !== economy.day || !record.targets || !Array.isArray(record.claimed)) {
     // The first look of the day fixes what is asked, so a target does not move while it is being chased.
     const factor = dayFactor(island.seed, economy.day);
@@ -77,6 +78,9 @@ const load = async (kv: KeyValueStore, island: IslandDTO, economy: EconomyDTO, u
     }
   }
   const asked = record;
+  // Once fixed, the day's three stay the same even if the menu changes, so a request cannot be swapped for another.
+  const fixed = Object.keys(asked.targets).filter((kind): kind is RequestKind => (REQUEST_KINDS as readonly string[]).includes(kind));
+  if (fixed.length === kinds.length) kinds = fixed;
   const collected = (parse<number[]>(grantsRaw ?? undefined) ?? []).filter(Number.isInteger);
   const grants = Object.entries(growth.reached)
     .map(([step, reached]) => ({ level: Number(step), reached }))

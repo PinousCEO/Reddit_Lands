@@ -39,6 +39,26 @@ describe('the rules', () => {
     expect(seen.size).toBeGreaterThan(5);
   });
 
+  it('nobody is asked for more kinds of goods than they can sell: a one-item owner gets plain trade instead', () => {
+    let swapped = 0;
+    for (let day = 100; day < 200; day++) {
+      const usual = requestKindsFor(7, day);
+      for (const offers of [0, 1]) {
+        const kinds = requestKindsFor(7, day, offers);
+        expect(kinds).not.toContain('variety');
+        expect(kinds).toHaveLength(3);
+        expect(new Set(kinds).size).toBe(3);
+        expect(kinds).toEqual(requestKindsFor(7, day, offers));
+        // Only the variety request changes, and only into visitors or sales (which grow from the owner's own yesterday).
+        kinds.forEach((kind, i) => { if (usual[i] !== 'variety') expect(kind).toBe(usual[i]); else expect(['visitors', 'sales']).toContain(kind); });
+      }
+      if (usual.includes('variety')) swapped++;
+      // Somebody who sells two or more things is asked the island's usual three.
+      expect(requestKindsFor(7, day, 2)).toEqual(usual);
+    }
+    expect(swapped).toBeGreaterThan(10);
+  });
+
   it('a request asks a little more than yesterday on a like day, in round numbers, and never less than the floor', () => {
     const yesterday = { visitors: 212, sales: 96, profit: 430, busiest: 140, variety: 0, build: 0 };
     expect(requestTarget('visitors', null, 1, 1)).toBe(REQUESTS.floor.visitors);
@@ -75,7 +95,8 @@ it('through the API: requests are met from the real books and paid once; a level
   expect(start.level).toBe(levelFor(init.economy.population));
   expect(start.level).toBe(0);
   expect(start.population).toBe(init.economy.population);
-  expect(start.requests.map(r => r.id)).toEqual(requestKindsFor(init.island.seed, init.economy.day));
+  // Alice runs nothing yet, so she is never asked for variety she cannot offer.
+  expect(start.requests.map(r => r.id)).toEqual(requestKindsFor(init.island.seed, init.economy.day, 0));
   expect(start.requests.every(r => !r.claimed && r.progress === 0)).toBe(true);
   expect(start.grants).toEqual([]);
   expect(start.resetsInMs).toBeGreaterThan(0);
@@ -190,4 +211,53 @@ it('through the API: requests are met from the real books and paid once; a level
   }
   // Yesterday's building does not count today.
   expect(next.requests[0]).toMatchObject({ id: 'build', progress: 0 });
+});
+
+it('a free tree on a free tile is not a build; anything with a price is, and a one-item shop is never asked for variety', async () => {
+  const kv = createMemoryKv();
+  let now = 5200 * SLICES_PER_DAY * SLICE_MS;
+  const api = createApi({ kv, now: () => now, openBuild: () => true, getContext: (): RequestContext => ({ postId: 't3_build', userId: 't2_alice', username: 'alice', subredditName: 's' }) });
+  const get = async <T>(path: string): Promise<T> => (await (await api.request(path)).json()) as T;
+  const save = async (objects: InitResponse['island']['objects']) => {
+    const current = (await get<InitResponse>('/init')).island;
+    return api.request('/island/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: current.revision, grid: current.grid, objects: [...current.objects, ...objects] }) });
+  };
+  const build = async () => (await get<EconomyResponse>('/economy')).board!.requests.find(r => r.id === 'build')!;
+  const init = await get<InitResponse>('/init');
+  const cafe = init.island.objects.find(o => o.assetId === 'builtin:cafe')!;
+  const spot = (id: string, assetId: string) => {
+    for (const [dx, dz] of [[0, -2], [1, -2], [0, 2], [1, 2], [-1, -2], [-1, 2], [-2, 0], [2, 0], [0, 3], [3, 0], [-3, 0], [0, -3]])
+      if (!init.island.objects.some(o => Math.floor(o.x) === Math.floor(cafe.x) + dx && Math.floor(o.z) === Math.floor(cafe.z) + dz))
+        return { id: `${id}${dx}_${dz}`, assetId, x: Math.floor(cafe.x) + dx + 0.5, z: Math.floor(cafe.z) + dz + 0.5, rot: 0, scale: 1 };
+    throw new Error('no spot');
+  };
+  let planted = false;
+  for (let tries = 0; tries < 12 && !planted; tries++) planted = (await save([{ ...spot('tree', 'builtin:tree_round'), id: `tree${tries}` }])).ok;
+  expect(planted, 'a tree could be planted').toBe(true);
+  expect(getBuiltinAsset('builtin:tree_round')!.cost).toBe(0);
+  expect(await build()).toMatchObject({ progress: 0 });
+  // A bench costs Coins: that is a build.
+  let benched = false;
+  for (const [dx, dz] of [[2, 2], [-2, -2], [2, -2], [-2, 2], [4, 0], [0, 4]]) {
+    if (benched) break;
+    const bench = { id: `bench${dx}_${dz}`, assetId: 'builtin:bench', x: Math.floor(cafe.x) + dx + 0.5, z: Math.floor(cafe.z) + dz + 0.5, rot: 0, scale: 1 };
+    benched = (await save([bench])).ok;
+  }
+  expect(benched, 'a bench could be placed').toBe(true);
+  expect(await build()).toMatchObject({ progress: 1 });
+
+  // Alice runs a cola machine, one thing on sale: on no day is she asked to sell two different things.
+  const bakery = init.island.objects.find(o => o.assetId === 'builtin:bakery')!;
+  await setFixtureBuildingOwner(kv, init.island.id, bakery.id, 't2_alice');
+  const opened = await api.request('/business/validate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ objectId: bakery.id, description: 'a cola vending machine' }) });
+  expect(((await opened.json()) as BusinessResponse).business.report.approved).toHaveLength(1);
+  let varietyDays = 0;
+  for (let day = 0; day < 12; day++) {
+    now += SLICES_PER_DAY * SLICE_MS;
+    const { board, economy } = await get<EconomyResponse>('/economy');
+    expect(board!.requests.map(r => r.id)).not.toContain('variety');
+    if (requestKindsFor(init.island.seed, economy.day).includes('variety')) varietyDays++;
+  }
+  // On some of those days the island's usual three did include variety: she got plain trade instead.
+  expect(varietyDays).toBeGreaterThan(0);
 });

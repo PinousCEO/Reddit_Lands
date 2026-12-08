@@ -2,8 +2,12 @@ import { Hono } from 'hono';
 import type { IslandDTO, ApiError, GoldDTO, BoardClaimRequest, BoardClaimResponse, TipsCollectResponse, GradeResponse, BusinessResponse, BuyResponse, EconomyResponse, CreateAssetResponse, FitAssetResponse, InitResponse, ListAssetResponse, ReportResponse, LoanResponse, MarketResponse, SaveIslandResponse } from '../shared/api/contracts';
 import { mockInterpreter, type Interpreter } from '../shared/validation/business';
 import { recordDailyVisit } from './services/dailyService';
-import { applyPlan, businessRecordKey, changeFacility, getBusiness, setOfferPrice, validateBusiness, type BusinessResult, buyStock, changeStaff, upgradeBusiness } from './services/businessService';
+import { applyPlan, businessRecordKey, changeFacility, getBusiness, openingDescription, setOfferPrice, validateBusiness, type BusinessResult, buyStock, changeStaff, upgradeBusiness } from './services/businessService';
+import type { PlacedObject } from '../shared/world/islandGenerator';
+import { regularsFor } from '../shared/economy/residentProfile';
+import type { EcoState } from '../shared/economy/sim';
 import { settleIsland } from './services/ecoService';
+import { readCoast } from './services/freightService';
 import { boardFor, claimBoard, noteBuilt, noteGrowth } from './services/boardService';
 import { collectTips, tipsFor, tipsKey } from './services/tipsService';
 import { gradeKey, noteShopSales, raiseGrade } from './services/gradeService';
@@ -11,7 +15,7 @@ import { dayOf, sliceOf } from '../shared/economy/sim';
 import { getBuiltinAsset, isBuiltinAsset } from '../shared/assets/catalog';
 import { createMockGenerator, createSandboxGold } from './adapters/providers';
 import type { AssetGenerator, PaymentProvider } from './ports/providers';
-import { buyListing, canReview, createAsset, fitOwnedDesign, getMarket, listAsset, freeDesignAt, loadAssets, ownedAssetIds, recoverOwnedSizes, unlistAsset, type ServiceError } from './services/marketService';
+import { buyListing, designOffer, canReview, createAsset, fitOwnedDesign, getMarket, listAsset, freeDesignAt, loadAssets, ownedAssetIds, recoverOwnedSizes, unlistAsset, type ServiceError } from './services/marketService';
 import type { KeyValueStore, RequestContext } from './ports/kv';
 import { getOrCreateIsland, planIslandEdit, islandKey } from './services/islandService';
 import { getOrCreateWallet, grantPlaytestFunds, walletKey } from './services/walletService';
@@ -19,10 +23,12 @@ import { islandLock, walletLock, withLock } from './services/lock';
 import { getLoan, repayLoan, takeLoan } from './services/loanService';
 import { hiddenAmong, maskAssets, maskBusiness, maskEconomy, reportAsset } from './services/moderationService';
 
-import { landAction, landMarket } from './services/landMarketService';
+import { landAction, landMarket, landValueMap } from './services/landMarketService';
 import { buildingAction } from './services/buildingMarketService';
 import { PropertyTradeError, type PropertyPlayer } from './services/propertyTrade';
 import { parcelSocialRoutes } from './routes/parcelSocial';
+import { harborGamesRoutes } from './routes/harborGames';
+import { fishingRoutes } from './routes/fishing';
 import { createStudioJobs, type StudioJobs } from './services/studioJobs';
 
 export type AppDeps = {
@@ -45,7 +51,8 @@ export type AppDeps = {
   interpreter?: Interpreter;
 };
 
-const STATUS: Record<ServiceError['code'], 400 | 402 | 403 | 404 | 502> = {
+const STATUS: Record<ServiceError['code'], 400 | 402 | 403 | 404 | 409 | 502> = {
+  conflict: 409,
   bad_request: 400,
   not_found: 404,
   insufficient_funds: 402,
@@ -66,6 +73,8 @@ export const createApi = (deps: AppDeps): Hono => {
     await next();
   });
   api.route('/', parcelSocialRoutes(deps));
+  api.route('/', fishingRoutes(deps));
+  api.route('/', harborGamesRoutes(deps));
   const now = deps.now ?? Date.now;
   const generator = deps.generator ?? createMockGenerator();
   const payment = deps.payment ?? createSandboxGold(deps.kv);
@@ -84,6 +93,27 @@ export const createApi = (deps: AppDeps): Hono => {
     status: 'error',
     code: e.code,
     message: e.message,
+  });
+
+  api.get('/regulars', async c => {
+    const { postId } = await deps.getContext(c.req.raw);
+    const shop = c.req.query('shop');
+    if (!postId || !shop) return c.json({ message: 'Choose a shop.' }, 400);
+    // The normal economy poll settles visits. Read one committed snapshot for this shop.
+    const raw = await deps.kv.get(`eco:${postId}`);
+    const state: EcoState | null = raw ? JSON.parse(raw) : null;
+    return c.json({ regulars: regularsFor(state?.patronage ?? {}, shop) });
+  });
+
+  api.get('/coast', async c => {
+    const { postId } = await deps.getContext(c.req.raw);
+    if (!postId) return c.notFound();
+    return withLock(deps.kv, islandLock(postId), async () => {
+      const island = await getOrCreateIsland(deps.kv, postId, now());
+      if (!island.coastalTrade) return c.notFound();
+      await loadAssets(deps.kv, island.objects.map(o => o.assetId));
+      return c.json(await readCoast(deps.kv, island, now()));
+    });
   });
 
   api.get('/init', async (c) => {
@@ -218,7 +248,17 @@ export const createApi = (deps: AppDeps): Hono => {
         const addition = plan.next.objects.filter(o => !alreadyThere.has(o.id)).at(-1);
         if (addition) plan.next.latestBuild = { objectId: addition.id, builder: ctx.username ?? 'A neighbor', at: now() };
         else if (!plan.next.objects.some(o => o.id === plan.next.latestBuild?.objectId)) delete plan.next.latestBuild;
-        await settleIsland(deps.kv, current, now());
+        const changedAt = now();
+        const previousObjects = new Map(current.objects.map(o=>[o.id,o]));
+        for (const o of plan.next.objects) if (getBuiltinAsset(o.assetId)?.coastalUse === 'sculpture') {
+          const old = previousObjects.get(o.id);
+          o.coastalSince = old?.assetId === o.assetId && old.x === o.x && old.z === o.z ? old.coastalSince ?? current.createdAt : changedAt;
+        }
+        await settleIsland(deps.kv, current, changedAt);
+        if (current.coastalTrade || plan.next.objects.some(o => getBuiltinAsset(o.assetId)?.coastalUse)) {
+          plan.next.coastalTrade = true;
+          plan.next.coastChangedAt = changedAt;
+        }
         // A demolished shop's operating license, fittings and stock belong to that instance.
         const remaining = new Map(plan.next.objects.map(o => [o.id, o.assetId]));
         const closedBusinesses = current.objects.filter(o => {
@@ -255,16 +295,23 @@ export const createApi = (deps: AppDeps): Hono => {
       });
       if ('error' in done) return done.error;
       const { plan, wallet, alreadyThere, ownedBefore } = done;
-      // Adding something to the island answers the day's building request.
-      if (plan.next.objects.some((o) => !alreadyThere.has(o.id) && o.owner === ctx.userId) && plan.next.objects.filter((o) => o.owner === ctx.userId).length > ownedBefore) await noteBuilt(deps.kv, postId, userId, dayOf(sliceOf(now())));
-      // A building that was made from a description ("a potato stand") opens as that, without asking again.
+      // Adding something to the island answers the day's building request: a building or a landmark, or anything
+      // that has a price. A free tree on a free tile is not a build.
+      const built = (o: PlacedObject): boolean => {
+        const def = getBuiltinAsset(o.assetId);
+        return !!def && (def.category === 'building' || def.category === 'landmark' || def.cost > 0);
+      };
+      if (plan.next.objects.some((o) => !alreadyThere.has(o.id) && o.owner === ctx.userId && built(o)) && plan.next.objects.filter((o) => o.owner === ctx.userId).length > ownedBefore) await noteBuilt(deps.kv, postId, userId, dayOf(sliceOf(now())));
+      // A new building opens for business by itself: as the description its design was made from ("a potato stand"),
+      // or as what a catalog building is ("Seaside Cafe"). Nobody has to describe it first.
       const fresh = plan.next.objects.filter((o) => !alreadyThere.has(o.id) && o.owner === ctx.userId).slice(0, 3);
       for (const o of fresh) {
         const def = getBuiltinAsset(o.assetId);
         // A home or a school is not a shop: it brings residents and is not opened for business by itself.
-        if (!def?.prompt || def.community || (def.category !== 'building' && def.category !== 'landmark')) continue;
+        const description = def && openingDescription(def);
+        if (!description) continue;
         try {
-          await validateBusiness(deps.kv, interpreter, plan.next, { id: ctx.userId, name: ctx.username ?? 'someone' }, { objectId: o.id, description: def.prompt }, now);
+          await validateBusiness(deps.kv, interpreter, plan.next, { id: ctx.userId, name: ctx.username ?? 'someone' }, { objectId: o.id, description }, now);
         } catch (error) {
           console.error('auto setup failed', error);
         }
@@ -319,6 +366,7 @@ export const createApi = (deps: AppDeps): Hono => {
       }
     });
   };
+  tradeRoute('/land/values', (post, player) => landValueMap(deps.kv, post, player, now));
   for (const action of ['quote', 'buy', 'list', 'unlist', 'purchase'] as const)
     tradeRoute(`/land/${action}`, (post, player, body) => landAction(deps.kv, post, player, action, body, now));
   for (const action of ['list', 'unlist', 'purchase'] as const)
@@ -594,6 +642,15 @@ export const createApi = (deps: AppDeps): Hono => {
     }
   });
 
+  api.get('/market/design/:assetId', async c => {
+    const id = c.req.param('assetId');
+    const offer = await designOffer(deps.kv, id);
+    if (!offer) return c.json({ offer: null });
+    const { userId } = await deps.getContext(c.req.raw);
+    const hidden = await hiddenAmong(deps.kv, [id], userId);
+    return c.json({ offer: hidden.has(id) && offer.sellerId !== userId ? null : offer });
+  });
+
   api.get('/market', async (c) => {
     try {
       const provider = generator.resolve ? generator.resolve().catch(() => null) : generator;
@@ -663,6 +720,26 @@ export const createApi = (deps: AppDeps): Hono => {
       return c.json(job, status);
     }
     return c.json({ job }, job.status === 'ready' || job.status === 'failed' ? 200 : 202);
+  });
+  // The waiting line behind the bench: kept on the server so it keeps moving with the game closed, on any device.
+  api.get('/assets/backlog', async c => {
+    const ctx = await deps.getContext(c.req.raw);
+    if (!ctx.userId) return c.json<ApiError>({ status: 'error', code: 'unauthorized', message: 'Log in first.' }, 401);
+    c.header('Cache-Control', 'private, no-store');
+    return c.json(await jobs.backlog(ctx.userId));
+  });
+  api.post('/assets/backlog', async c => {
+    const auth = await authed(c.req.raw);
+    if ('status' in auth) return c.json(auth, errorStatus(auth));
+    const saved = await jobs.saveBacklog(auth.user, auth.body, auth.postId);
+    c.header('Cache-Control', 'private, no-store');
+    return 'status' in saved ? c.json(saved, 400) : c.json(saved);
+  });
+  api.post('/assets/backlog/seen', async c => {
+    const auth = await authed(c.req.raw);
+    if ('status' in auth) return c.json(auth, errorStatus(auth));
+    await jobs.acknowledge(auth.user.id, auth.body.ids);
+    return c.json({ ok: true });
   });
   api.get('/assets/jobs/:id?', async c => {
     const ctx = await deps.getContext(c.req.raw);
@@ -757,7 +834,7 @@ export const createApi = (deps: AppDeps): Hono => {
     const a = await authed(c.req.raw);
     if ('status' in a) return c.json<ApiError>(a, errorStatus(a));
     try {
-      const r = await buyListing(deps.kv, a.user.id, a.body.listingId, now());
+      const r = await buyListing(deps.kv, a.user.id, a.body.listingId, now(), a.body.expectedPrice);
       if (!r.ok) return c.json<ApiError>(serviceError(r), STATUS[r.code]);
       return c.json<BuyResponse>({
         asset: r.asset,

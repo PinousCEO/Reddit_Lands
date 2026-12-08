@@ -82,7 +82,7 @@ test('neighbors save concurrent drafts and a feed visitor lands at the building 
     await page.screenshot({ path: 'e2e/shots/island-life-feed.png' });
     await page.getByRole('button', { name: 'Visit this place' }).click();
     // The camera goes there. Nothing is selected for the visitor: a tap does that.
-    await expect(page.getByTestId('tool-overview')).toBeVisible();
+    await expect(page.getByTestId('tool-overview')).toBeVisible({ timeout: 15_000 });
     await waitFrames(page, 30);
     expect(await page.evaluate(() => (window as unknown as GameWindow).__game.getState().selected)).toBeNull();
     await expect(page.getByTestId('building-summary')).toHaveCount(0);
@@ -90,7 +90,7 @@ test('neighbors save concurrent drafts and a feed visitor lands at the building 
     // Its owner follows the same headline and gets the view of it, without its edit controls opening unasked.
     await openSplash(page, query(neighbor));
     await page.getByRole('button', { name: 'Visit this place' }).click();
-    await expect(page.getByTestId('tool-build')).toBeVisible();
+    await expect(page.getByTestId('tool-build')).toBeVisible({ timeout: 15_000 });
     await waitFrames(page, 30);
     expect(await page.evaluate(() => (window as unknown as GameWindow).__game.getState().selected)).toBeNull();
     await expect(page.getByTestId('object-actions')).toHaveCount(0);

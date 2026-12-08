@@ -1,16 +1,35 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ShopRegulars, ResidentProfile } from './ShopRegulars';
+import { IslandSpotlight } from './IslandSpotlight';
+import { HarborGolf, useHarborCourse } from './HarborGolf';
+import { PostcardWalls } from './PostcardWalls';
+import { postcardSite } from '../render/harborSites';
+import { postcardStand } from '../render/postcardStand';
+import { Postcards, ShopPostcard } from './Postcards';
+import { PhotoFrameSheet } from './PhotoFrame';
+import { isPhotoFrame } from '../../shared/world/postcards';
+import { FishingShore } from './FishingShore';
+import { Fishing } from './Fishing';
+import { HarborEvents, type HarborGame } from './HarborEvents';
+import type { FishingRecord, ShoreAngler } from '../../shared/world/fishing';
+import type { Character } from '../render/kit/chibiKit';
+import { IslandDesignOffer } from './IslandDesignOffer';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CameraView } from '../render/camera/cameraRig';
 import type { IslandDTO } from '../../shared/api/contracts';
 import { getBuiltinAsset } from '../../shared/assets/catalog';
 import { communityResidents } from '../../shared/assets/purpose';
 import { amenityOf } from '../../shared/economy/amenity';
+import { freightRoutes, FREIGHT, isHarbor } from '../../shared/economy/coast';
 import { feedbackHint } from '../../shared/economy/feedback';
 import { businessOwnerId, ownerAt } from '../../shared/world/land';
 import { num, t } from '../i18n';
+import { onIslandFrame } from '../frame';
 import { assetDescription } from './assetDescription';
 import type { MessageKey } from '../i18n/en';
 import { gpuName } from '../render/quality';
-import { canEditObject, useGame } from '../state/store';
+import { canEditObject, hasDraft, useGame } from '../state/store';
 import { Business } from './Business';
+import { ShopRental } from './ShopRental';
 import { BuildingSale } from './BuildingSale';
 import { Editor } from './Editor';
 import { Clock, PlaceLabels, SoundToggle } from './Ambient';
@@ -20,12 +39,13 @@ import { TipJars, LandLabels, MoneyPops } from './Overlays';
 import { MailFlags, ObjectActions } from './ObjectActions';
 import { objectReach } from './objectReach';
 import { ReachRing } from './ReachRing';
-import { CoinPops, Ledger } from './Ledger';
+import { Ledger, VisitEffects } from './Ledger';
 import { IslandBoard } from './IslandBoard';
 import { DayCard, TodayPill } from './Today';
 import { collectable, growthOf, levelName } from './levels';
 import { Welcome } from './Welcome';
 import { StudioDelivery } from './StudioDelivery';
+import { StudioChip, StudioWorkshop } from './StudioWorkshop';
 import { ParcelSocial, VisitorNote } from './ParcelSocial';
 import { Market } from './Market';
 import { IconBook, IconMail, IconHammer, IconIsland, IconShop, IconX } from './icons';
@@ -53,8 +73,46 @@ const DebugStats = () => {
 const DEBUG = new URLSearchParams(window.location.search).get('debug') === '1';
 
 export const Hud = ({ island }: { island: IslandDTO }) => {
+  const golf = useHarborCourse(island.id, island.grid.w);
+  const site = useMemo(() => postcardSite(island), [island.grid, island.objects, island.claims]);
+  const [activity, setActivity] = useState<{ post: string; kind: 'golf' | 'photo' } | null>(null);
+  const openActivity = useCallback((kind: 'golf' | 'photo') => {
+    useGame.getState().select(null);
+    setResident(null);
+    setActivity({ post: island.id, kind });
+  }, [island.id]);
+  const [localAngler,setLocalAngler]=useState<ShoreAngler|null>(null);
+  const [fishing,setFishing] = useState<{post:string; pierId?:string; skipping?:boolean}|null>(null);
+  const [islandRecord, setIslandRecord] = useState<FishingRecord | null>(null);
+  const openHarborGame = useCallback((game: HarborGame) => {
+    if (game === 'golf' || game === 'photo') return openActivity(game);
+    useGame.getState().select(null);
+    setResident(null);
+    setFishing({ post: island.id, skipping: game === 'skip' });
+  }, [island.id, openActivity]);
+  const [bookShop, setBookShop] = useState<string | null>(null);
+  const [resident, setResident] = useState<Character | null>(null);
+  // Some places lit up: a champion's (the trophy), a top earner's, one owner's, or every copy of a design.
+  const spotlight = useGame(s => s.spotlight);
+  const crownOpen = spotlight !== null;
+  useEffect(() => () => useGame.getState().closeSpotlight(), [island.id]);
+  const openedStreet = useRef<string | null>(null);
+  const stopFollowing = useCallback(() => setResident(null), []);
+  // The view to come back to is taken once, when following begins, and kept until it ends, so a market or
+  // guestbook opened on the way cannot make X "return" to the zoomed-in follow view.
+  const followReturn = useRef<CameraView | null>(null);
+  const followingAnyone = resident !== null;
+  useLayoutEffect(() => {
+    if (!followingAnyone) followReturn.current = null;
+    else if (!followReturn.current) followReturn.current = window.__engine?.rig.captureView() ?? null;
+  }, [followingAnyone]);
   const selectedId = useGame((s) => s.selected?.id);
   const selected = selectedId ? island.objects.find(o => o.id === selectedId) ?? null : null;
+  const pierId = selected && isHarbor(selected) ? selected.id : undefined;
+  const goFishing = () => {
+    setResident(null);
+    setFishing({post:island.id, pierId});
+  };
   const cinematic = useGame((s) => s.cinematic);
   // A one-tap turn or resize runs through the editor's rules without showing the editor.
   const editing = useGame((s) => s.edit !== null && !s.quick);
@@ -66,6 +124,12 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
   const gold = useGame((s) => s.gold);
   const marketOpen = useGame((s) => s.marketTab !== null);
   const mailboxOpen = useGame(s => s.mailboxOpen);
+  const workshopOpen = useGame(s => s.workshopOpen);
+  // Unsaved building work kept in this browser (after a reload) is announced on the Build button until it is resumed.
+  const viewerId = useGame(s => s.viewer?.userId ?? null);
+  const inBuild = useGame(s => !!s.edit && !s.quick);
+  const [draftWaiting, setDraftWaiting] = useState(false);
+  useEffect(() => { setDraftWaiting(!inBuild && hasDraft(viewerId, island.id)); }, [inBuild, viewerId, island.id]);
   const unread = useGame(s => s.mailUnread.length);
   const businessFor = useGame((s) => s.businessFor);
   const ledgerOpen = useGame((s) => s.ledgerOpen);
@@ -76,14 +140,70 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
   const income = useGame((s) => s.income);
   const landRules = useGame((s) => s.landRules);
   const daily = useGame((s) => s.daily);
+  const giftVisible = !editing && !cinematic && !showTutorial && !boardOpen && !ledgerOpen && !marketOpen && !mailboxOpen && !businessFor;
+  const following = resident !== null && !selected && giftVisible && !dayCard;
+  const { x: standX, z: standZ, terrace } = site;
+  useEffect(() => {
+    const e = window.__engine;
+    if (golf && e) return postcardStand(e, { x: standX, z: standZ, terrace });
+  }, [golf, standX, standZ, terrace, island.grid.t]);
+  useEffect(() => {
+    const e = window.__engine;
+    if (!e || !giftVisible || dayCard || bookShop || fishing?.post === island.id || activity?.post === island.id || following || infoOpen || crownOpen) return;
+    e.onActivitySelect = kind => {
+      if (kind === 'record') {
+        useGame.getState().select(null);
+        setResident(null);
+        useGame.getState().showSpotlight({ kind: 'crown', game: 'fishing' });
+      } else if (golf) openActivity(kind);
+    };
+    return () => { e.onActivitySelect = null; };
+  }, [golf, giftVisible, dayCard, bookShop, fishing, activity, following, infoOpen, crownOpen, island.id, openActivity]);
+  useEffect(() => {
+    const engine = window.__engine;
+    if (!engine || !giftVisible || dayCard || bookShop) return;
+    engine.onResidentSelect = who => {
+      openedStreet.current = island.id;
+      useGame.getState().select(null);
+      setResident(who);
+    };
+    return () => { engine.onResidentSelect = null; };
+  }, [island.id, giftVisible, dayCard, bookShop]);
+  useEffect(() => {
+    if (import.meta.env.MODE !== 'harbor' || island.id !== 'locals-harbor' ||
+        openedStreet.current === island.id || !giftVisible || dayCard || selectedId) return;
+    const shop = island.objects.find(o => o.id === 'your-workshop');
+    if (!shop) return;
+    // The residents test island opens at the storefront with a living subject in frame.
+    const off = onIslandFrame(() => {
+      if (openedStreet.current === island.id) { off(); return; }
+      if (window.__engine?.rig.isMoving()) return;
+      const nearest = window.__engine?.residentNearStorefront(shop.x, shop.z);
+      if (nearest == null) return;
+      openedStreet.current = island.id;
+      off();
+      setResident({ id: nearest, seed: island.seed, role: 'resident' });
+    });
+    return off;
+  }, [island.id, island.seed, island.objects, giftVisible, dayCard, selectedId]);
+  useEffect(() => {
+    if (!giftVisible || !daily) return;
+    const timer = window.setTimeout(() => {
+      if (useGame.getState().daily === daily) useGame.setState({ daily: null });
+    }, 7000);
+    return () => window.clearTimeout(timer);
+  }, [giftVisible, daily]);
   const savedAt = useGame((s) => s.savedAt);
-  const me = useGame((s) => s.viewer?.userId ?? null);
+  const viewer = useGame((s) => s.viewer);
+  const me = viewer?.userId ?? null;
   const allPlaces = useGame((s) => s.economy?.places);
-  const reach = useMemo(() => selected ? objectReach(selected, island.objects, allPlaces) : null, [selected, island.objects, allPlaces]);
+  const shipping = useMemo(() => selected && getBuiltinAsset(selected.assetId)?.coastalUse === 'fishery'
+    ? freightRoutes(island,selected)[0] : undefined, [selected,island.grid,island.objects]);
+  const reach = useMemo(() => selected ? objectReach(selected, island.objects, allPlaces, island.grid) : null, [selected, island.objects, island.grid, allPlaces]);
   // The island at a glance, from the server's books.
   const population = useGame((s) => s.economy?.population ?? null);
   const stats = useMemo(
-    () => (allPlaces && population !== null ? { residents: population, businesses: allPlaces.filter((p) => p.licensed).length, visits: allPlaces.reduce((n, p) => n + p.visitorsToday, 0) } : null),
+    () => (allPlaces && population !== null ? { residents: population, businesses: allPlaces.filter((p) => p.licensed).length, visits: allPlaces.reduce((n, p) => n + (p.placeVisitorsToday ?? p.visitorsToday), 0) } : null),
     [allPlaces, population]
   );
   const books = useGame(s => me ? s.economy?.ownerNet[me] : undefined);
@@ -100,6 +220,7 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
   const place = useGame((s) => (s.selected ? s.economy?.places.find((p) => p.objectId === s.selected?.id) : undefined));
   const tickets = place?.offers.filter(offer => offer.mode === 'admission') ?? [];
   const { setCinematic, startEdit, openMarket, openLedger } = useGame.getState();
+  useEffect(() => { setBookShop(null); if (selectedId) { setResident(null); useGame.getState().closeSpotlight(); } }, [selectedId, island.id]);
   const def = selected ? getBuiltinAsset(selected.assetId) : undefined;
   const description = def && assetDescription(def);
   const landOwner = selected && ownerAt(island.claims ?? [], selected.x, selected.z);
@@ -114,10 +235,21 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
     : ownerId === null ? t('card.village')
     : ownerId === me ? t('card.you') : ownerName ? `u/${ownerName}` : t('card.otherPlayer');
   const publicBuilding = !!selected && (building || !!landOwner) && (me === null || ownerId !== me);
+  // A player's name on the card lights up all their places; a Studio design shows every copy on the island.
+  const ownerSpot = typeof ownerId === 'string' && building ? () => useGame.getState().showSpotlight({
+    kind: 'owner', userId: ownerId, name: ownerName ?? (ownerId === me ? viewer?.username : null) ?? (ownerLabel.startsWith('u/') ? ownerLabel.slice(2) : ownerLabel),
+  }) : null;
+  const copies = def?.creatorId ? island.objects.filter(o => o.assetId === def.id).length : 0;
   const ownBoard = building && (!landOwner || ownerId !== landOwner.owner);
   const board = ownBoard && selected ? { objectId: selected.id } : landOwner ? { claimId: landOwner.id } : null;
   const editingVisit = editing && publicBuilding && !!board && !!selected && !canEditObject(useGame.getState(), selected);
   const showBook = (visitingBook || editingVisit) && publicBuilding && !!board;
+  // A neighbor's photo frame opens straight to its print; the owner opens theirs from the ring to choose one.
+  const [framePanel, setFramePanel] = useState<string | null>(null);
+  useEffect(() => { setFramePanel(null); }, [selectedId, island.id]);
+  const frameMine = !!me && ownerId === me;
+  const frameShown = selected && isPhotoFrame(selected.assetId) && !editing && !cinematic
+    && (!frameMine || framePanel === selected.id) ? selected.id : null;
   useEffect(() => {
     if (showBook && !bookDialog.current?.open) bookDialog.current?.showModal();
   }, [showBook, selectedId]);
@@ -175,8 +307,21 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const angler = me ? viewer?.username ?? 'Angler' : null;
+  const shore=<><FishingShore key={island.id} island={island} localAngler={localAngler} onRecord={setIslandRecord}/><PostcardWalls key={'prints-'+island.id} island={island}/></>;
+  if(activity?.post===island.id && !editing && activity.kind==='golf' && golf)
+    return <>{shore}<HarborGolf course={golf} player={!!me} close={()=>setActivity(null)}/></>;
+  if(activity?.post===island.id && !editing && activity.kind==='photo')
+    return <>{shore}<Postcards island={island} site={site} user={me} close={()=>setActivity(null)}/></>;
+  if (fishing?.post === island.id && !editing) {
+    return <>{shore}<Fishing skipping={fishing.skipping} onPlaying={setLocalAngler} island={island} pierId={fishing.pierId} player={angler} onClose={()=>setFishing(null)}/></>;
+  }
   return (
-    <div className={`hud${cinematic ? ' hud--cinematic' : ''}${editing ? ' hud--editing' : ''}${selected ? ' hud--selected' : ''}`}>
+    <>{shore}<div className={`hud${cinematic ? ' hud--cinematic' : ''}${editing ? ' hud--editing' : ''}${selected ? ' hud--selected' : ''}${following ? ' hud--resident' : ''}${crownOpen ? ' hud--crown' : ''}`}>
+      {following && <ResidentProfile key={island.id} who={resident} onClose={stopFollowing} returnView={followReturn} />}
+      {spotlight && !editing && <IslandSpotlight key={spotlight.kind} island={island} request={spotlight} />}
+      {selected && bookShop === selected.id && place && !editing && !cinematic && <ShopRegulars key={selected.id} island={island} place={place}
+        onClose={() => setBookShop(null)} onLocate={regular => { setBookShop(null); useGame.getState().select(null); setResident({ id: regular.id, seed: island.seed, role: 'resident' }); }} />}
       {/* The tag and what stands under it share a column: whatever height the tag has, the guide starts below it. */}
       <div className="hud-left">
       <header className="tag" data-testid="island-tag">
@@ -200,7 +345,8 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
           <button className="tag__open" onClick={useGame.getState().openBoard} aria-label={t('board.open')} title={t('board.open')} data-testid="board-open" />
         )}
       </header>
-      {wallet && landRules && !editing && !cinematic && !selected && <Guide island={island} />}
+      {/* The welcome tour already says what to do first: the guide card waits until it is closed. */}
+      {wallet && landRules && !editing && !cinematic && !selected && !showTutorial && <Guide island={island} />}
       {wallet && !editing && !cinematic && !selected && <TodayPill />}
       </div>
 
@@ -224,16 +370,16 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
       )}
       {/* Name tags on land belong to the Land tab; while building they would sit on top of the work. */}
       {editing && landRules && <LandLabels island={island} quiet={selected !== null || tool !== 'claim'} />}
-      {!editing && !cinematic && !marketOpen && <PlaceLabels island={island} reached={reach?.recipients} />}
-      {!editing && <Chatter island={island} />}
-      <CoinPops />
-      {!editing && !cinematic && !marketOpen && <TipJars island={island} />}
+      {!following && !editing && !cinematic && !marketOpen && <PlaceLabels island={island} reached={reach?.recipients} />}
+      {!following && !editing && <Chatter island={island} />}
+      <VisitEffects following={following ? resident : null} />
+      {!following && !editing && !cinematic && !marketOpen && <TipJars island={island} />}
       {savedAt && !editing && (
         <p className="saved" key={savedAt} role="status" data-testid="saved">
           {t('edit.saved')}
         </p>
       )}
-      {daily && !editing && !dayCard && (
+      {daily && giftVisible && !dayCard && (
         <p className="daily" data-testid="daily-gift">
           <strong>{t('daily.title')}</strong>
           <span>
@@ -243,7 +389,7 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
         </p>
       )}
       <MoneyPops />
-      {stats && !editing && !selected && (
+      {stats && !editing && !selected && !following && (
         <button className="stats" onClick={() => setDayOpen(open => !open)} aria-expanded={dayOpen} title={event ? t(`event.${event}.b` as MessageKey) : undefined} data-testid="island-stats">
           <span data-testid="stats-residents">
             <svg viewBox="0 0 20 20" aria-hidden>
@@ -307,6 +453,8 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
       {boardOpen && !editing && <IslandBoard />}
       {!editing && !cinematic && !boardOpen && !ledgerOpen && !marketOpen && !showTutorial && <DayCard />}
       <StudioDelivery />
+      <StudioChip />
+      {workshopOpen && <StudioWorkshop />}
       {showTutorial && <Welcome />}
       {marketOpen && <Market />}
       {mailboxOpen && (
@@ -324,9 +472,9 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
       {businessFor && <Business key={`business-${businessFor}`} objectId={businessFor} />}
       {editing && <Editor island={island} />}
 
-      {!editing && !cinematic && <MailFlags island={island} />}
+      {!following && !editing && !cinematic && <MailFlags island={island} />}
       {selected && reach && !editing && !cinematic && <ReachRing key={`reach-${selected.id}`} object={selected} reach={reach} />}
-      {selected && !editing && !publicBuilding && <ObjectActions island={island} object={selected} reach={reach} onBuildingSale={() => {
+      {selected && !editing && !publicBuilding && <ObjectActions island={island} object={selected} reach={reach} onFish={pierId ? goFishing : undefined} onPhoto={frameMine && isPhotoFrame(selected.assetId) ? () => setFramePanel(selected.id) : undefined} onRegulars={() => setBookShop(selected.id)} onBuildingSale={() => {
         if (!infoOpen) useGame.getState().toggleInfo();
         setSaleEditor(true);
       }} />}
@@ -337,8 +485,19 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
           </button>
           <p className="card__kicker">{def.community ? t(`community.name.${def.community}` as MessageKey) : t(`category.${def.category}`)}</p>
           <h2 className="card__title">{def.name}</h2>
+          {building && !def.community && <ShopPostcard key={'photo-'+selected.id} shop={selected.id} town={island.name} mine={!!me && ownerId===me}/>}
+          {publicBuilding && pierId && <button className="regular-open" data-testid="pier-fish" onClick={goFishing}>Go fishing</button>}
+          {def.coastalUse === 'fishery' && <p className="card__use" data-testid="farm-shipping">{shipping
+            ? t('coast.shipping',{ name:shipping.name, fee:shipping.operator === selected.owner ? 0 : FREIGHT.portPercent })
+            : t('coast.noPier')}</p>}
+          {def.creatorId && !def.hidden && <IslandDesignOffer key={`design-${selected.id}`} assetId={def.id} />}
+          {def.creatorId && !def.hidden && copies > 1 && <button className="regular-open" data-testid="design-spotlight"
+            onClick={() => useGame.getState().showSpotlight({ kind: 'design', assetId: def.id })}>{t('spot.design.show', { n: copies })}</button>}
+          {(place?.licensed || place?.coastalBusiness === 'pier') && <button className="regular-open" data-testid="shop-regulars" onClick={() => setBookShop(selected.id)}>{t('regular.title')}</button>}
           {publicBuilding ? <>
-            <p className="building-summary__owner">{t('card.owner')} <strong data-testid="card-owner">{ownerLabel}</strong></p>
+            <p className="building-summary__owner">{island.rental?.objectId === selected.id ? t('lease.operator') : t('card.owner')} {ownerSpot
+              ? <button type="button" className="owner-link" onClick={ownerSpot} title={t('spot.owner.show')} data-testid="owner-spotlight"><strong data-testid="card-owner">{ownerLabel}</strong></button>
+              : <strong data-testid="card-owner">{ownerLabel}</strong>}</p>
             {tickets.length > 0 && <dl className="building-summary__tickets" data-testid="visitor-tickets">
               {tickets.map(ticket => <div key={ticket.id}>
                 <dt>{tickets.length === 1 ? t('biz.offer.admission') : ticket.name}</dt>
@@ -350,12 +509,12 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
             {board && <button className="building-summary__book" data-testid={ownBoard ? 'shop-district-open' : 'district-open'} onClick={() => setVisitingBook(true)}>
               <IconBook />{t('social.readBook')}
             </button>}
-            {building && <dl className="building-summary__earnings">
+            {(building || place?.coastalBusiness) && <dl className="building-summary__earnings">
               <div><dt>{t('sale.revenueToday')}</dt><dd data-testid="building-revenue"><i className="coin coin--text" aria-label={t('coins.label')} />{place ? num(place.revenueToday) : '—'}</dd></div>
               <div><dt>{t('sale.profitToday')}</dt><dd data-testid="building-profit"><i className="coin coin--text" aria-label={t('coins.label')} />{place ? num(place.netToday) : '—'}</dd></div>
             </dl>}
           </> : null}
-          {building && typeof ownerId === 'string' && <BuildingSale key={selected.id} object={selected} ownerId={ownerId} editing={saleEditor} setEditing={setSaleEditor} />}
+          {island.rental?.objectId === selected.id ? <ShopRental island={island} /> : building && typeof ownerId === 'string' && <BuildingSale key={selected.id} object={selected} ownerId={ownerId} editing={saleEditor} setEditing={setSaleEditor} />}
           {!publicBuilding && <>
           {description && <p className="card__description">{description}</p>}
           {place?.label && (
@@ -366,15 +525,17 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
           <dl className="card__facts" data-testid="card-facts">
             <div>
               <dt className="ico-label ico--person" title={t(place?.licensed ? 'card.runBy' : 'card.owner')}>{t(place?.licensed ? 'card.runBy' : 'card.owner')}</dt>
-              <dd data-testid="card-owner">{ownerLabel}</dd>
+              <dd>{ownerSpot
+                ? <button type="button" className="owner-link" onClick={ownerSpot} title={t('spot.owner.show')} data-testid="owner-spotlight"><span data-testid="card-owner">{ownerLabel}</span></button>
+                : <span data-testid="card-owner">{ownerLabel}</span>}</dd>
             </div>
-            {place && (
+            {place?.coastalBusiness === 'fishery' ? <div><dt>{t('coast.fishSold')}</dt><dd>{num(place.salesToday)}</dd></div> : place && (
               <div>
                 <dt className="ico-label ico--star" title={t('card.visitorsLabel')}>{t('card.visitorsLabel')}</dt>
                 <dd data-testid="card-visitors">{place.visitorsToday}</dd>
               </div>
             )}
-            {place?.licensed && (
+            {(place?.licensed || place?.coastalBusiness) && (
               <div className="card__flow" data-testid="card-books">
                 <dt className="ico-label ico--shop" title={t('card.today')}>{t('card.today')}</dt>
                 <dd>
@@ -393,7 +554,7 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
           {place?.licensed && <details className="card-district">
             <summary>{t('design.shopSales')}</summary>
             {place.recentSales?.length ? <ul className="shop-receipts">{place.recentSales.map(v => <li key={v.seq}>
-              <time>{new Date(v.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
+              <time>{new Date(v.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
               <span>{v.name}</span><b>{num(v.price)} <i className="coin coin--text" aria-label={t('coins.label')} /></b>
             </li>)}</ul> : <p>{t('design.noRecentSales')}</p>}
           </details>}
@@ -497,6 +658,8 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
           )}
         </aside>
       )}
+      {frameShown && <PhotoFrameSheet key={frameShown} objectId={frameShown} mine={frameMine}
+        close={() => frameMine ? setFramePanel(null) : useGame.getState().select(null)} takePhoto={() => openActivity('photo')} />}
       {showBook && selected && board && <dialog ref={bookDialog} className="visitor-guestbook" aria-label={t('act.guestbook')}
         onClose={() => { setVisitingBook(false); if (editingVisit) useGame.getState().select(null); }} onClick={e => { if (e.target === e.currentTarget) bookDialog.current?.close(); }}>
         <div className="visitor-guestbook__page">
@@ -505,12 +668,17 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
         </div>
       </dialog>}
 
+      {giftVisible && !dayCard && !selected && !following && (
+        <HarborEvents island={island} player={!!me} angler={angler} champion={islandRecord} golf={!!golf} open={openHarborGame} />
+      )}
       {!editing && (
       <nav className="dock" aria-label={t('dock.label')}>
         {wallet && (
-          <button className="dock__btn dock__btn--primary" onClick={startEdit} data-testid="tool-build">
+          <button className={'dock__btn dock__btn--primary' + (draftWaiting ? ' dock__btn--draft' : '')} onClick={startEdit} data-testid="tool-build"
+            data-draft={draftWaiting ? 'waiting' : undefined} title={draftWaiting ? t('dock.draftWaiting') : undefined}>
             <IconHammer />
-            <span>{t('tool.build')}</span>
+            <span>{t(draftWaiting ? 'dock.continueBuild' : 'tool.build')}</span>
+            {draftWaiting && <i className="dock__draft" aria-label={t('dock.draftWaiting')} />}
           </button>
         )}
         {wallet && (
@@ -523,7 +691,7 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
           <IconMail /><span>{t('act.mail')}</span>
           {unread > 0 && <b aria-label={t('social.unreadCount', { n: unread })}>{num(unread)}</b>}
         </button>}
-        <button className="dock__btn" onClick={() => window.__engine?.overview()} data-testid="tool-overview">
+        <button className="dock__btn" onClick={() => { setResident(null); window.__engine?.overview(); }} data-testid="tool-overview">
           <IconIsland />
           <span>{t('tool.overview')}</span>
         </button>
@@ -539,6 +707,6 @@ export const Hud = ({ island }: { island: IslandDTO }) => {
           <IconX />
         </button>
       )}
-    </div>
+    </div></>
   );
 };

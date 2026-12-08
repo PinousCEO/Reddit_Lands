@@ -640,6 +640,21 @@ button {
   animation: dock-in 480ms cubic-bezier(0.2, 1.2, 0.3, 1) both;
 }
 
+/* A landscape phone gives the island the width: the build panel becomes a sidebar on the right. */
+@media (max-height: 520px) and (min-width: 600px) {
+  .ed-panel {
+    left: auto;
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    top: calc(64px + var(--safe-t));
+    bottom: calc(8px + var(--safe-b));
+    transform: none;
+    width: min(300px, 40vw);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    animation: none;
+  }
+}
+
 .ed-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1768,6 +1783,21 @@ button {
   height: 42px;
   font-size: 15px;
 }
+/* A player's name on a building card: tap it and their places light up on the island. */
+.owner-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: #c9b27f; text-underline-offset: 3px; }
+.owner-link:hover { text-decoration-color: currentColor; }
+/* My designs: how many copies stand on this island, and a tap lights them all up. */
+.mk-onisland { margin-top: 6px; padding: 4px 10px; border: 1px solid #b9d9e6; border-radius: 999px; background: #eef8fc; color: #2d5f73; font: 700 11.5px/1.2 var(--body); cursor: pointer; }
+.mk-onisland:hover { background: #dff1f8; }
+.bz-crown {
+  margin: 0 0 10px;
+  padding: 10px 13px;
+  border-radius: 13px;
+  background: #3b2b06;
+  color: #f7e8c2;
+  font: 500 13px/1.4 var(--body);
+}
+.bz-crown b { color: #ffd76a; font-weight: 800; margin-right: 4px; }
 
 .bz-offer {
   padding: 10px 12px;
@@ -3045,6 +3075,35 @@ button {
   animation: pop-up 1.7s cubic-bezier(0.2, 1.4, 0.3, 1) both;
 }
 
+.hud--resident .pop { visibility: hidden; }
+
+.shop-heart {
+  --heart-size: 28px;
+  position: absolute; top: 0; left: 0; width: 0; height: 0;
+  visibility: hidden; pointer-events: none;
+}
+.hud--resident .shop-heart { --heart-size: 36px; }
+.shop-heart svg {
+  position: absolute; left: 0; bottom: 1px; translate: -50% 0;
+  width: var(--heart-size); height: var(--heart-size);
+  fill: #e95874; stroke: #fff3df; stroke-width: 1.4; stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1.5px #50232a99);
+  transform-origin: 50% 90%; animation: shop-heart-pop 1000ms ease-out both;
+}
+@keyframes shop-heart-pop {
+  0% { opacity: 0; transform: translateY(2px) scale(.45); }
+  18% { opacity: 1; transform: translateY(-3px) scale(1.18); }
+  35%, 62% { opacity: 1; transform: translateY(-2px) scale(1); }
+  100% { opacity: 0; transform: translateY(-8px) scale(.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shop-heart svg { animation-name: shop-heart-fade; }
+}
+@keyframes shop-heart-fade {
+  0%, 75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 .pop .coin {
   margin-right: 4px;
 }
@@ -3154,6 +3213,18 @@ button {
   height: 44px;
   font-size: 15px;
 }
+
+.ed-land__legend { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 3px 9px; margin-bottom: 4px; font-size: 12px; }
+.ed-land__legend span { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.ed-land__legend i { width: 11px; height: 11px; border: 1px solid #0003; border-radius: 3px; }
+.ed-land__values { margin: 7px 4px 0; font-size: 13px; }
+.ed-land__values summary { cursor: pointer; font-weight: 650; }
+.ed-land__scroll { max-height: 126px; overflow: auto; margin-top: 4px; }
+.ed-land__grid { display: grid; gap: 2px; }
+.ed-land__tile { background: #f0e3c8; text-align: center; padding: 3px; font-variant-numeric: tabular-nums; }
+.ed-land__tile.is-free { background: #d6eadc; }
+.ed-land__tile.is-owned { background: #e6e5df; }
+.ed-land__tile small { display: block; }
 
 .ed-land__note {
   margin: 8px 4px 2px;
@@ -3429,6 +3500,15 @@ button {
 .land-tag.is-mine {
   background: #fff3c2;
 }
+
+/* Outside the Land tab the owners' tags stay, quieter, under the work: the player's own stays bright. */
+.anchors--soft .land-tag {
+  padding: 2px 8px;
+  font-size: 10.5px;
+  opacity: 0.78;
+  pointer-events: none;
+}
+.anchors--soft .land-tag.is-mine { opacity: 1; }
 
 .spend {
   transform: translate(-50%, -50%);
@@ -3868,7 +3948,7 @@ button {
 }
 
 /* Wide screens have room at the top, between the island's name and the time of day. */
-@media (min-width: 900px) {
+@media (min-width: 1100px) {
   .stats {
     top: calc(18px + var(--safe-t));
     bottom: auto;
@@ -4146,7 +4226,10 @@ button {
   box-shadow: 0 5px 12px -5px rgba(60, 40, 28, 0.65);
   white-space: nowrap;
   line-height: 1.2;
+  transition: opacity 240ms ease;
 }
+/* A resident is speaking over this roof: the tag steps back until the bubble is gone. */
+.place-tag.is-ducked { opacity: 0.06; pointer-events: none; }
 
 .place-tag__details {
   display: flex;
@@ -4167,6 +4250,9 @@ button {
 }
 .place-tag[data-medal-only] { border-radius: 50%; }
 .place-tag .place-tag__warn { color: var(--coral-deep); font-weight: 780; }
+/* An island champion runs this place: a small gold trophy beside the owner's name. */
+.place-tag__crown { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: #3b2b06; color: #ffd76a; }
+.place-tag__crown svg { width: 12px; height: 12px; }
 
 .place-tag b {
   font-size: 12.5px;
@@ -4265,12 +4351,16 @@ button {
 }
 
 @media (max-width: 520px) {
-  /* A phone has no room for the dial: the time alone. */
+  /* A phone keeps the sun's arc, just smaller: where the sun stands is the time of day. */
   .clock__face svg {
-    display: none;
+    width: 40px;
+    height: 22px;
   }
   .clock__face {
-    padding: 0 12px;
+    padding: 0 7px;
+  }
+  .clock__face em {
+    display: none;
   }
 }
 
@@ -4551,8 +4641,9 @@ button {
   position: absolute;
   left: 0;
   bottom: 9px;
-  transform: translateX(-50%);
-  transform-origin: 50% calc(100% + 9px);
+  /* --nudge slides the bubble back on screen near an edge; the tail stays over the speaker. */
+  transform: translateX(calc(-50% + var(--nudge, 0px)));
+  transform-origin: calc(50% - var(--nudge, 0px)) calc(100% + 9px);
   display: grid;
   place-items: center;
   padding: 7px 11px 8px;
@@ -4565,7 +4656,7 @@ button {
 .say__bubble::after {
   content: '';
   position: absolute;
-  left: 50%;
+  left: calc(50% - var(--nudge, 0px));
   bottom: -5px;
   width: 11px;
   height: 11px;
@@ -4577,16 +4668,20 @@ button {
 }
 
 .say__bubble > * {
-  grid-area: 1 / 1;
+  grid-area: 2 / 1;
   position: relative;
   z-index: 1;
   transition: opacity 380ms ease;
+}
+/* The speaker's name has its own line above the words; only the dots and the words share a place to cross-fade. */
+.say__bubble > .say__speaker {
+  grid-area: 1 / 1;
 }
 
 .say.is-below .say__bubble {
   top: 9px;
   bottom: auto;
-  transform-origin: 50% -9px;
+  transform-origin: calc(50% - var(--nudge, 0px)) -9px;
 }
 .say.is-below .say__bubble::after {
   top: -5px;
@@ -5078,19 +5173,27 @@ button {
   display: grid;
   gap: 4px;
 }
-.lg-rank li {
+.lg-rank li { display: block; }
+.lg-rank__row {
   display: grid;
   grid-template-columns: 22px auto 1fr auto;
   align-items: center;
   gap: 8px;
+  width: 100%;
   padding: 7px 10px;
+  border: 0;
   border-radius: 10px;
   background: #f7eeda;
+  color: inherit;
+  font: inherit;
   font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 160ms ease, transform 160ms ease;
 }
-.lg-rank li.is-mine {
-  background: #fde3c8;
-}
+.lg-rank li.is-mine .lg-rank__row { background: #fde3c8; }
+.lg-rank__row:hover { background: #f1e2c2; transform: translateX(2px); }
+.lg-rank__row:focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
 .lg-rank__pos {
   font-weight: 800;
   color: var(--coral-deep);
@@ -5932,6 +6035,7 @@ button {
 .today .ico { width: 17px; height: 17px; margin: 0; color: var(--coral-deep); }
 .today__bar { position: relative; width: 54px; height: 7px; border-radius: 999px; background: #ead9b8; overflow: hidden; }
 .today__bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: linear-gradient(90deg, #8fbf78, var(--leaf)); transition: width 700ms cubic-bezier(0.2, 1, 0.3, 1); }
+@media (max-width: 600px) { .today__bar { display: none; } .today { gap: 5px; } }
 .today__pay { display: inline-flex; align-items: center; gap: 3px; color: #5b4310; }
 .today__pay .coin, .day-card .coin { width: 1.1em; height: 1.1em; border-radius: 50%; display: inline-block; flex: none; }
 /* Met and not collected yet: it asks to be tapped. */
@@ -6007,3 +6111,6 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .today, .day-card, .today.is-ready .today__count { animation: none; }
 }
+
+.island-design-offer { display: grid; gap: 4px; margin-block: 6px; font-size: 13px; }
+.island-design-offer button { pointer-events: auto; }

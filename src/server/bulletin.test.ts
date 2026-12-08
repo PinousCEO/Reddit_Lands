@@ -11,8 +11,6 @@ it('the island bulletin reports the day, the head count and the real books, with
   let now = 4000 * SLICES_PER_DAY * SLICE_MS;
   const island = createIsland('t3_bulletin', now, 'Mango *Bay*');
   const cafe = island.objects.find(o => o.assetId === 'builtin:cafe')!;
-  cafe.owner = 't2_rowan';
-  cafe.ownerName = 'rowan_[x]';
   await storeIsland(kv, island);
   const api = createApi({ kv, now: () => now, getContext: () => ({ postId: island.id, userId: 't2_rowan', username: 'rowan_[x]', subredditName: 'test' }) });
   const economy = async () => ((await (await api.request('/economy')).json()) as EconomyResponse).economy;
@@ -24,6 +22,10 @@ it('the island bulletin reports the day, the head count and the real books, with
   expect(empty).toContain('There are no shops open here right now.');
   expect(empty).not.toMatch(/Top owners/);
 
+  // Rowan gets the cafe: it opens as a cafe by itself. Describing it again is still possible.
+  cafe.owner = 't2_rowan';
+  cafe.ownerName = 'rowan_[x]';
+  await storeIsland(kv, island);
   const opened = await api.request('/business/validate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ objectId: cafe.id, description: 'Coffee and cake' }) });
   expect(opened.ok).toBe(true);
   const opening = bulletinText(island.name, await economy());
@@ -55,6 +57,6 @@ it('the island bulletin reports the day, the head count and the real books, with
   // What the island has become, and how far the next step is, when the caller knows it.
   expect(closed).not.toMatch(/This island is a/);
   const grown = bulletinText(island.name, { ...nextDay, population: 74 }, 1);
-  expect(grown).toContain("This island is a **Village**. 6 more residents and it becomes a Town; everybody running a place here then gets a founders' grant.");
+  expect(grown).toContain("This island is a **Village**. 6 more residents and it becomes a Town; the island's contributors then receive founders' grants.");
   expect(bulletinText(island.name, nextDay, 5)).toContain('This island is a **Capital**: as large as an island gets.');
 });

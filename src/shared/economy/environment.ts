@@ -6,9 +6,11 @@ import { rectOf, type Rect } from '../world/editor';
 import type { PlacedObject } from '../world/islandGenerator';
 import { decodeGrid, Terrain } from '../world/terrain';
 import { amenityOf } from './amenity';
+import { seatCell } from './seating';
 import { islandHour } from '../world/clock';
 import { DISTRICT_RULES } from './districtRules';
 import { ENVIRONMENT_RULES as rules } from './environmentRules';
+import { passengerCrossing, coastalAttractions, type CoastalAttraction } from './coast';
 
 /** How many tiles of water a moored ship may lie from the ground its guests board from. */
 const TENDER_REACH = 8;
@@ -17,7 +19,7 @@ const TENDER_REACH = 8;
 export const daypartNeeds = (slice: number, slicesPerAccountingDay: number): Partial<Record<Need, number>> =>
   rules.dayparts[Math.floor(islandHour(slice * (86_400_000 / slicesPerAccountingDay)) / 6)];
 
-export type ResidentialOrigin = { x: number; z: number; weight: number };
+export type ResidentialOrigin = { x: number; z: number; weight: number; owner?: string; coastalDraw?: CoastalAttraction[] };
 export type ShopEnvironment = {
   access: number;
   scenery: number;
@@ -30,7 +32,7 @@ export type ShopEnvironment = {
 };
 
 /** Sample the actual saved terrain, lots and streets once per island settlement. */
-export const islandEnvironment = (island: Pick<IslandDTO, 'grid' | 'objects'>) => {
+export const islandEnvironment = (island: Pick<IslandDTO, 'grid' | 'objects' | 'passengerTerminals'>) => {
   const { tiles, width, height } = decodeGrid(island.grid);
   const blocked = Uint8Array.from(tiles, tile => Number(tile === Terrain.Sea));
   const buildings = new Map<number, Rect>();
@@ -43,8 +45,9 @@ export const islandEnvironment = (island: Pick<IslandDTO, 'grid' | 'objects'>) =
     if (!asset) continue;
     const rect = rectOf(object, asset);
     if (blocksWalking(asset)) {
+      const seat = seatCell(object, asset, width);
       for (let y = rect.y0; y < rect.y0 + rect.d; y++)
-        for (let x = rect.x0; x < rect.x0 + rect.w; x++) if (inside(x, y)) {
+        for (let x = rect.x0; x < rect.x0 + rect.w; x++) if (inside(x, y) && y*width+x !== seat) {
           blocked[y * width + x] = 1;
           buildings.set(y * width + x, rect);
         }
@@ -52,12 +55,13 @@ export const islandEnvironment = (island: Pick<IslandDTO, 'grid' | 'objects'>) =
     // Founding homes, and whatever players built for people to live around: homes, schools, clinics, halls.
     const weight = asset.id === 'builtin:cottage' ? rules.residentsPerHomeWeight.cottage : asset.id === 'builtin:townhouse' ? rules.residentsPerHomeWeight.townhouse : communityWeight(asset);
     if (weight) {
-      origins.push({ x: object.x, z: object.z, weight });
+      origins.push({ x: object.x, z: object.z, weight, ...(object.owner ? { owner:object.owner } : {}) });
       homes.push(rect);
     }
     const kind = amenityOf(asset);
     if (kind === 'greenery' || kind === 'water') landscape.push({ x: object.x, z: object.z, water: kind === 'water' });
   }
+  coastalAttractions(island, origins).forEach((waves,i) => { if (waves.length) origins[i].coastalDraw = waves; });
   const neighbors = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   const entrances = (r: Rect) => {
     const cells: number[] = [];
@@ -111,6 +115,43 @@ export const islandEnvironment = (island: Pick<IslandDTO, 'grid' | 'objects'>) =
       routes.push(distances([nearest]));
     }
   }
+  const crossing = passengerCrossing(island);
+  if (crossing) {
+    const terminals = [crossing.west, crossing.east].map(pier => entrances(rectOf(pier, getBuiltinAsset(pier.assetId)!)));
+    const walks = terminals.map(doors => distances(doors));
+    for (const route of routes) {
+      const boarding = terminals.map(doors => doors.reduce((best, cell) =>
+        route[cell] < 0 ? best : Math.min(best, route[cell]), Infinity));
+      for (let cell = 0; cell < route.length; cell++) {
+        for (const side of [0, 1]) {
+          const finalWalk = walks[1 - side][cell];
+          if (finalWalk < 0 || !Number.isFinite(boarding[side])) continue;
+          const total = boarding[side] + 2 + crossing.path.length + finalWalk;
+          if (route[cell] < 0 || total < route[cell]) route[cell] = total;
+        }
+      }
+    }
+  }
+  // Water traffic reaches connected water around a quay without passing through a headland.
+  const harborWaters = (rect: Rect) => {
+    const water = new Int16Array(tiles.length).fill(-1);
+    const queue: number[] = [];
+    for (let z=rect.y0; z<rect.y0+rect.d; z++) for (let x=rect.x0; x<rect.x0+rect.w; x++) {
+      const i = z*width+x;
+      if (tiles[i] === Terrain.Sea) { water[i]=0; queue.push(i); }
+    }
+    for (let head=0; head<queue.length; head++) {
+      const i=queue[head];
+      if (water[i]+1 >= DISTRICT_RULES.radius) continue;
+      for (const [dx, dz] of neighbors) {
+        const x=i%width+dx, z=Math.floor(i/width)+dz, n=z*width+x;
+        if (inside(x,z) && tiles[n] === Terrain.Sea && water[n]<0) {
+          water[n]=water[i]+1; queue.push(n);
+        }
+      }
+    }
+    return water;
+  };
   const forObject = (object: PlacedObject): ShopEnvironment => {
     const asset = getBuiltinAsset(object.assetId);
     if (!asset) throw new Error('Unknown shop asset');
@@ -154,5 +195,5 @@ export const islandEnvironment = (island: Pick<IslandDTO, 'grid' | 'objects'>) =
       affinities: Object.fromEntries(Object.entries(rules.sceneryByNeed).map(([need, factor]) => [need, factor * scenery])),
     };
   };
-  return { origins, forObject };
+  return { origins, forObject, harborWaters, homeRoutes: routes };
 };

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openGame, useFinishedLot, waitFrames } from './helpers';
+import { makeDesign, openGame, placeOwnedDesign, tapGround, waitFrames } from './helpers';
 
 /**
  * Land ownership with the real rules (land=1): a newcomer must buy land
@@ -59,12 +59,21 @@ test('buy land, build only inside it, and others cannot touch it', async ({ page
   await page.screenshot({ path: 'e2e/shots/32-guide.png' });
   await page.getByTestId('guide-go').click();
   await expect(page.getByTestId('tool-land')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('land-value-legend')).toContainText('261+');
+  const priceOverlayColors = () => page.evaluate(() => {
+    const engine = (window as unknown as { __engine: { scene: { getObjectByName(name: string): {
+      geometry: { attributes: { color: { array: Float32Array } } }
+    } | undefined } } }).__engine;
+    const rgb = engine.scene.getObjectByName('land-prices')?.geometry.attributes.color.array;
+    return rgb ? new Set(rgb.filter((_, i) => i % 3 === 0)).size : 0;
+  });
+  await expect.poll(priceOverlayColors).toBeGreaterThan(1);
   await expect(page.getByTestId('land-owned')).toContainText('0 tiles');
   await page.evaluate(({ x, y }) => {
     (window as unknown as { __engine: Handle }).__engine.focusLand([{ x0: x, y0: y, w: 5, d: 3 }]);
   }, lot);
   await waitFrames(page, 110);
-  await page.screenshot({ path: 'e2e/shots/33-land-pick.png' });
+  await page.screenshot({ path: 'e2e/shots/33-land-zone-glow.png' });
 
   // Click the same coordinates checked by the API fixture.
   let map = await tileScreenMap(page);
@@ -81,6 +90,11 @@ test('buy land, build only inside it, and others cannot touch it', async ({ page
   await expect(page.getByTestId('land-size')).toHaveText('3 × 3');
   // The first land is free.
   await expect(page.getByTestId('land-price')).toHaveText('Free');
+  const tileValues = page.locator('.ed-land__values summary');
+  await tileValues.click();
+  await expect(page.locator('.ed-land__tile.is-free')).toHaveCount(9);
+  await expect(page.locator('.ed-land__tile').first()).toContainText(/\d+/);
+  await tileValues.click();
   await waitFrames(page, 20);
   await page.screenshot({ path: 'e2e/shots/34-land-quote.png' });
   await page.getByTestId('land-buy').click();
@@ -88,6 +102,7 @@ test('buy land, build only inside it, and others cannot touch it', async ({ page
 
   // Bought for nothing: all 5000 Coins are left, and the editor moves on to terrain.
   await expect(page.getByTestId('tool-terrain')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(priceOverlayColors).toBe(0);
   await expect(page.getByTestId('edit-money')).toContainText('5,000');
   // The camera glides to the new land and only that land stays lit.
   await waitFrames(page, 110);
@@ -119,26 +134,18 @@ test('buy land, build only inside it, and others cannot touch it', async ({ page
   await waitFrames(page, 40);
   await page.screenshot({ path: 'e2e/shots/35-land-built.png' });
 
-  // Create: a lot marked outside the land is refused with a reason; inside it is accepted.
+  // Create opens the Studio workshop over the draft. Nothing is marked on the map: the unsaved well waits
+  // underneath, and the workshop says so.
   await page.getByTestId('asset-create').click();
-  await expect(page.getByTestId('studio-pick')).toBeVisible();
-  await page.mouse.move(at(4, 0).sx, at(4, 0).sy);
-  await page.mouse.down();
-  await page.mouse.move(at(4, 1).sx, at(4, 1).sy, { steps: 4 });
-  await page.mouse.up();
-  // The Studio says so and offers the missing land instead of leaving the player stuck.
-  await expect(page.getByTestId('studio-land')).toContainText('outside your land');
-  await waitFrames(page, 30);
-  await page.screenshot({ path: 'e2e/shots/36-lot-outside.png' });
-  await page.mouse.move(at(0, 2).sx, at(0, 2).sy);
-  await page.mouse.down();
-  await page.mouse.move(at(1, 2).sx, at(1, 2).sy, { steps: 4 });
-  await page.mouse.up();
-  await expect(page.getByTestId('studio')).toBeVisible();
-  await expect(page.getByTestId('studio-lot')).toContainText('2 × 1');
-  await waitFrames(page, 30);
-  await page.screenshot({ path: 'e2e/shots/37-lot-inside.png' });
-  await page.getByTestId('studio-close').click();
+  await expect(page.getByTestId('workshop')).toBeVisible();
+  await expect(page.getByTestId('workshop-draft-safe')).toBeVisible();
+  await expect(page.getByTestId('workshop-size')).toHaveText('2 × 2 tiles');
+  await waitFrames(page, 10);
+  await page.screenshot({ path: 'e2e/shots/36-workshop-over-draft.png' });
+  await page.getByTestId('workshop-close').click();
+  await expect(page.getByTestId('workshop')).toHaveCount(0);
+  await expect(page.getByTestId('edit-cost')).toHaveText('Cost 400');
+  await expect(page.getByTestId('edit-undo')).toBeEnabled();
   await page.getByTestId('edit-save').click();
   await expect(page.getByTestId('editor')).toHaveCount(0);
 
@@ -271,7 +278,7 @@ test('land beyond the free tiles is bought with Coins, also in the middle of bui
   expect(errors).toEqual([]);
 });
 
-test('a full piece of land is no dead end: the Studio offers the land the next spot is missing', async ({ page }) => {
+test('a full piece of land is no dead end: a finished design goes on land bought next door in the middle of building', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const user = `f${Date.now() % 100000000}`;
   let post = '';
@@ -301,61 +308,72 @@ test('a full piece of land is no dead end: the Studio offers the land the next s
   await page.waitForFunction(() => ((window as unknown as { __engine?: { frames: number } }).__engine?.frames ?? 0) > 20);
   await page.getByTestId('tool-build').click();
   await waitFrames(page, 110);
-  let map = await tileScreenMap(page);
-  const at = (dx: number, dy: number): { sx: number; sy: number } => map[`${lot.x + dx},${lot.y + dy}`];
-  const drag = async (a: { sx: number; sy: number }, b: { sx: number; sy: number }): Promise<void> => {
-    await page.mouse.move(a.sx, a.sy);
-    await page.mouse.down();
-    await page.mouse.move((a.sx + b.sx) / 2, (a.sy + b.sy) / 2, { steps: 4 });
-    await page.mouse.move(b.sx, b.sy, { steps: 4 });
-    await page.mouse.up();
-  };
 
-  // A 4 x 4 building fills the whole of it.
-  await page.getByTestId('tool-objects').click();
-  await page.getByTestId('asset-create').click();
-  const frameBothLots = () => page.evaluate(site => {
+  // A 4 x 4 shop made in the workshop fills the whole of it.
+  const shop = await makeDesign(page, 'a souvenir shop', [4, 4]);
+  expect(shop.footprint).toEqual([4, 4]);
+  await page.getByTestId('workshop-place').click();
+  await placeOwnedDesign(page, shop.id, lot);
+
+  // The next piece is made while the shop waits, unsaved, in the draft.
+  const fountain = await makeDesign(page, 'a stone fountain', [3, 3]);
+  expect(fountain.footprint).toEqual([3, 3]);
+  await page.getByTestId('workshop-place').click();
+  const drafted = () => page.evaluate(() => (window as unknown as { __game: { getState(): { edit: { state: { objects: unknown[] } } } } }).__game.getState().edit.state.objects.length);
+  const count = await drafted();
+  // On the shop it is in the way, and right next to the land it is outside the player's land: neither takes it.
+  await tapGround(page, { x0: lot.x, y0: lot.y, w: 3, d: 3 });
+  await tapGround(page, { x0: lot.x + 4, y0: lot.y, w: 3, d: 3 });
+  await waitFrames(page, 5);
+  expect(await drafted()).toBe(count);
+
+  // The Land tab sells the missing 3 x 3 right there, free (9 of the 25 free tiles are left), and keeps the draft.
+  await page.getByTestId('tool-land').click();
+  await page.evaluate(site => {
     (window as unknown as { __engine: Handle }).__engine.focusLand([site]);
   }, { x0: lot.x, y0: lot.y, w: 7, d: 4 });
-  await frameBothLots();
-  await waitFrames(page, 85);
-  map = await tileScreenMap(page);
-  await drag(at(0, 0), at(3, 3));
-  await expect(page.getByTestId('studio-lot')).toContainText('4 × 4');
-  await page.getByTestId('create-prompt').fill('a souvenir shop');
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
-  await expect(page.getByTestId('studio-done')).toBeVisible({ timeout: 30000 });
-
-  // Another one: on the building itself it is in the way...
-  await page.getByTestId('studio-again').click();
-  await frameBothLots();
   await waitFrames(page, 110);
-  map = await tileScreenMap(page);
-  for (const [dx, dy] of [[1, 1], [2, 2], [4, 0], [6, 2]]) expect(at(dx, dy), `tile +${dx},+${dy} on screen`).toBeTruthy();
-  await drag(at(1, 1), at(2, 2));
-  await expect(page.getByTestId('studio-note')).toBeVisible();
-  // ...and right next to the land the missing 3 x 3 is offered, free (9 of the 25 free tiles are left).
-  await drag(at(4, 0), at(6, 2));
-  await expect(page.getByTestId('studio-land')).toContainText('3 × 3');
+  const map = await tileScreenMap(page);
+  const at = (dx: number, dy: number): { sx: number; sy: number } => map[`${lot.x + dx},${lot.y + dy}`];
+  for (const [dx, dy] of [[4, 0], [5, 1], [6, 2]]) expect(at(dx, dy), `tile +${dx},+${dy} on screen`).toBeTruthy();
+  await page.mouse.move(at(4, 0).sx, at(4, 0).sy);
+  await page.mouse.down();
+  await page.mouse.move(at(5, 1).sx, at(5, 1).sy, { steps: 4 });
+  await page.mouse.move(at(6, 2).sx, at(6, 2).sy, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByTestId('land-size')).toHaveText('3 × 3');
+  await expect(page.getByTestId('land-price')).toHaveText('Free');
   await page.screenshot({ path: 'e2e/shots/64-studio-land-offer.png' });
-  const add = page.getByTestId('studio-land-buy');
-  await expect(add).toBeEnabled();
-  await expect(add).toContainText(/free/i);
-  await add.click();
-  // The land is theirs and the spot is marked: the Studio is ready for the next piece.
-  await expect(page.getByTestId('studio')).toBeVisible();
-  await expect(page.getByTestId('studio-lot')).toContainText('3 × 3');
-  await page.getByTestId('create-prompt').fill('a stone fountain');
-  await page.getByTestId('create-go').click();
-  await useFinishedLot(page);
-  await expect(page.getByTestId('studio-done')).toBeVisible({ timeout: 30000 });
-  await page.getByTestId('studio-finish').click();
+  await page.getByTestId('land-buy').click();
+  await expect(page.getByTestId('land-owned')).toContainText('25 tiles');
+  expect(await drafted()).toBe(count);
+
+  // Now the finished piece goes there, from the player's own designs.
+  await placeOwnedDesign(page, fountain.id, { x: lot.x + 4, y: lot.y });
   await page.getByTestId('edit-save').click();
   await expect(page.getByTestId('editor')).toHaveCount(0);
   const after = (await (await page.request.get('/api/init', { headers })).json()) as { island: Island; wallet: { balance: number } };
   expect(after.island.claims).toHaveLength(2);
   expect(after.wallet.balance).toBe(5000);
   expect(after.island.objects.filter((o) => o.owner === after.island.claims?.[0].owner)).toHaveLength(2);
+  expect(after.island.objects.find((o) => o.assetId === fountain.id)).toMatchObject({ x: lot.x + 5.5, z: lot.y + 1.5 });
   expect(errors).toEqual([]);
+});
+
+test('the land layer draws the whole selected lot, neighboring claims and all exposed edges', async ({ page }) => {
+  await openGame(page);
+  const counts = await page.evaluate(() => {
+    const e = (window as unknown as { __engine: {
+      setCursorTiles(tiles: [number,number][]): void;
+      setLand(claims: {owner:string; x0:number; y0:number; w:number; d:number}[], viewer: string): void;
+    } }).__engine;
+    const points: [number,number][] = Array.from({ length:144 }, (_,i) => [i%12,Math.floor(i/12)]);
+    e.setCursorTiles(points);
+    const others = Array.from({ length:8 }, (_,i) => ({owner:'neighbor', x0:(i%4)*10,y0:Math.floor(i/4)*10,w:10,d:10}));
+    const own = Array.from({ length:128 }, (_,i) => ({owner:'me',x0:(i%16)*2,y0:20+Math.floor(i/16)*2,w:1,d:1}));
+    e.setLand([...others,...own],'me');
+    const drawn = e as unknown as Record<string,{count:number}>;
+    return [drawn.cursor.count, drawn.landOthers.count, drawn.landEdge.count];
+  });
+  expect(counts).toEqual([144,800,512]);
 });

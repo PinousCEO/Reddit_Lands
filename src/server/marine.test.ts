@@ -41,5 +41,7 @@ it('sends a hull design to the configured AI, validates the same subject and pro
   expect(Math.max(Math.abs(bb.min.x), bb.max.x)).toBeLessThan(1);
   expect(bb.min.y).toBeLessThan(0);
   expect(model.height).toBeGreaterThan(1);
+  expect(model.glow!.boundingBox!.max.z).toBeLessThanOrEqual(2.5);
   model.body.dispose();
+  model.glow!.dispose();
 });

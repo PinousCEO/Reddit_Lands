@@ -77,11 +77,11 @@ async function inspectFootfall(kv: KeyValueStore, island: IslandDTO) {
     const object = island.objects.find(o => o.id === place.objectId);
     const asset = object && getBuiltinAsset(object.assetId);
     const sim = businesses.find(b => b.objectId === place.objectId);
-    if (!object || !asset || (!object.owner && !place.visitorsToday)) continue;
+    if (!object || !asset || (!object.owner && !place.placeVisitorsToday)) continue;
     console.log('  place', JSON.stringify({
       name: place.label ?? place.name, kind: asset.category, lot: asset.footprint.join('x'), owned: !!place.operatorId,
       ...(asset.marine ? { vessel: asset.marine.kind, moored: !!asset.onWater } : {}),
-      open: place.licensed, attraction: place.attraction, quality: place.quality, visitors: place.visitorsToday, sales: place.salesToday,
+      open: place.licensed, attraction: place.attraction, quality: place.quality, visitors: place.placeVisitorsToday, sales: place.placeSalesToday,
       revenue: place.revenueToday, homesInReach: place.reachableHomes, access: sim?.environment?.access ?? null,
       boost: place.boost, offers: place.offers.map(o => `${o.name} ${o.mode} ${o.price} sold ${o.soldToday}/${o.dailyLimit}`),
       ranges: sim?.offers.map(o => o.priceRange.join('..')), feedback: place.customerFeedback.map(f => `${f.reason} ${f.count}`),

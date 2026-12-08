@@ -68,7 +68,14 @@ const tuftGeometry = (blades: number): THREE.BufferGeometry => {
   return g;
 };
 
+/**
+ * Around a resident the camera follows, blades and flowers lie down so the person stays in sight:
+ * xy = the resident's ground position, z = radius in tiles, w = 0..1 how far they lie down (eased by the engine).
+ */
+export const vegetationFollow = { value: new THREE.Vector4(0, 0, 0.95, 0) };
+
 const ROOT_PARS = /* glsl */ `
+uniform vec4 uFollow;
 uniform sampler2D uSplatA;
 uniform sampler2D uHeightTex;
 uniform float uTiles;
@@ -89,6 +96,8 @@ const rootTransform = (lo: number, hi: number): string => /* glsl */ `
   float grow = smoothstep(${lo.toFixed(2)}, ${hi.toFixed(2)}, texture2D(uSplatA, ruv).r);
   // Overshoot on the way up: blades spring out, then settle.
   transformed *= grow * (1.0 + 0.4 * sin(grow * 3.14159));
+  float aside = smoothstep(uFollow.z * 0.4, uFollow.z, distance(vRoot, uFollow.xy));
+  transformed *= mix(1.0, 0.18 + 0.82 * aside, uFollow.w);
 }
 `;
 
@@ -170,7 +179,7 @@ export const buildVegetation = (field: TerrainField, opts: VegetationOptions): V
   const cells = Math.max(2, Math.round(1 / opts.spacing));
   const perTile = cells * cells;
 
-  const shared = { uSplatA: { value: field.splatA }, uHeightTex: { value: field.heightTex }, uTiles: { value: field.size } };
+  const shared = { uSplatA: { value: field.splatA }, uHeightTex: { value: field.heightTex }, uTiles: { value: field.size }, uFollow: vegetationFollow };
 
   // ---------------------------------------------------------------- grass
   /** Per-tile packed matrices and how many are in use. */

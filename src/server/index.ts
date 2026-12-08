@@ -120,7 +120,8 @@ const internal = new Hono();
 internal.post('/scheduler/studio-design', async c => {
   const task = await c.req.json<TaskRequest<{ key: string }>>();
   const key = task.data?.key;
-  if (typeof key === 'string' && key.startsWith('studio:job:')) await studioJobs.run(key);
+  // A design job, or the waiting line handed to the server once the player's game has gone quiet.
+  if (typeof key === 'string' && (key.startsWith('studio:job:') || key.startsWith('studio:next:'))) await studioJobs.run(key);
   if (__LANDS_STUDIO_CHECK__ && key === studioCheckKey(__LANDS_STUDIO_CHECK__)) {
     await reportStudioCheck(studioJobs, kv, __LANDS_STUDIO_CHECK__);
   }

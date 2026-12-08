@@ -10,6 +10,7 @@ import { LAND_PRICE, MAX_CLAIM_SIDE, MAX_TILES_PER_PLAYER, freeTilesLeft, newLan
 import { STUDIO_QUEUE_MAX, canEditObject, isDirty, pendingCost, useGame } from '../state/store';
 import { IconHand, IconRedo, IconRotate, IconUndo } from './icons';
 import { ObjectControls } from './Overlays';
+import { LandPriceLegend } from './LandPriceLegend';
 import { useLandQuote } from './useLandQuote';
 import { Studio } from './Studio';
 
@@ -73,6 +74,35 @@ const useThumbnails = (ids: readonly string[]): Record<string, string> => {
   return thumbs;
 };
 
+/** Says, for a few seconds, that unsaved work from before a reload was brought back. */
+const DraftRestored = () => {
+  const at = useGame(s => s.draftRestoredAt);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!at) return;
+    setNow(Date.now());
+    const timer = window.setTimeout(() => setNow(Date.now()), 6000);
+    return () => clearTimeout(timer);
+  }, [at]);
+  if (!at || now - at > 5500) return null;
+  return <p className="ed-restored" role="status" data-testid="draft-restored">{t('edit.restored')}</p>;
+};
+
+/** Why the piece under the cursor cannot go there, and the way out when the player has no land yet. */
+const PlaceWhy = ({ noLand }: { noLand: boolean }) => {
+  const why = useGame(s => s.placeWhy);
+  if (!why) return null;
+  const key = (noLand && why === 'not_yours' ? 'edit.why.noLand' : `edit.why.${why}`) as MessageKey;
+  return (
+    <p className="ed-why" role="status" data-testid="place-why" data-why={why}>
+      {t(key)}
+      {noLand && why === 'not_yours' && (
+        <button onClick={() => useGame.getState().setTool('claim')} data-testid="place-why-claim">{t('edit.why.claim')}</button>
+      )}
+    </p>
+  );
+};
+
 /** Build mode: top action bar, tool palette, and actions for the selected object. */
 export const Editor = ({ island }: { island: IslandDTO }) => {
   const edit = useGame((s) => s.edit);
@@ -123,13 +153,16 @@ export const Editor = ({ island }: { island: IslandDTO }) => {
   const ownedTiles = tilesOwnedBy(island.claims ?? [], viewerId ?? '');
   const freeLeft = freeTilesLeft(island.claims ?? [], viewerId ?? '');
   const rc = edit.claim;
+  const values = quote?.state === 'ready' ? quote.tiles?.map(tile => tile.value) : undefined;
+  const low = values?.length ? Math.min(...values) : 0;
+  const high = values?.length ? Math.max(...values) : 0;
   const blocker = rc ? (island.claims ?? []).find((c) => c.owner !== viewerId && c.x0 < rc.x0 + rc.w && rc.x0 < c.x0 + c.w && c.y0 < rc.y0 + rc.d && rc.y0 < c.y0 + c.d) : undefined;
   // Marked land may run over the player's own: only the new tiles are bought.
   const newTiles = rc ? newLandIn(island.claims ?? [], viewerId ?? '', rc).reduce((n, p) => n + p.w * p.d, 0) : 0;
   const selectedDef = selected ? getBuiltinAsset(selected.assetId) : undefined;
   const reloadLabel = t(isDirty(edit) ? 'edit.reloadDraft' : 'edit.reload');
   const createTile = (
-    <button className="ed-asset ed-asset--new" disabled={studioOccupied} onClick={a.startLot} data-testid="asset-create">
+    <button className="ed-asset ed-asset--new" disabled={studioOccupied} onClick={a.openWorkshop} data-testid="asset-create">
       <span className="ed-asset__pic"><span className="ed-plus" aria-hidden /></span>
       <span className="ed-asset__name">{t('edit.createNew')}</span>
       <span className="ed-asset__meta">{t(studioOccupied ? 'edit.studioOccupied' : 'edit.createNewHint')}</span>
@@ -199,6 +232,10 @@ export const Editor = ({ island }: { island: IslandDTO }) => {
       {edit.tool === 'lot' && <Studio />}
 
       <div className={`ed-panel${edit.tool === 'lot' ? ' ed-panel--quiet' : ''}`}>
+        <div className="ed-notes">
+          <DraftRestored />
+          {edit.tool === 'place' && <PlaceWhy noLand={!!landRules && ownedTiles === 0} />}
+        </div>
         <div className={`ed-tabs${landRules ? ' ed-tabs--4' : ''}`} role="tablist">
           <button role="tab" aria-selected={edit.tool === 'hand'} className={edit.tool === 'hand' ? 'is-on' : ''} onClick={() => a.setTool('hand')} data-testid="tool-hand">
             <IconHand />
@@ -309,6 +346,7 @@ export const Editor = ({ island }: { island: IslandDTO }) => {
 
         {edit.tool === 'claim' && (
           <div className="ed-land" data-testid="land-panel">
+            <LandPriceLegend postId={island.id} revision={island.revision} viewer={viewerId} />
             {!quote ? (
               <p className="ed-hint">
                 {tr(freeLeft > 0 ? 'land.hintFirst' : 'land.hint', { price: LAND_PRICE, max: MAX_CLAIM_SIDE, free: freeLeft })}
@@ -338,6 +376,18 @@ export const Editor = ({ island }: { island: IslandDTO }) => {
                 }} data-testid="land-buy">
                   {quote.state === 'ready' && quote.price > 0 ? tr('land.buyFor', { n: quote.price }) : t('land.buy')}
                 </button>
+                {quote.state === 'ready' && rc && quote.tiles?.length > 0 && (
+                  <details className="ed-land__values">
+                    <summary>{t(low === high ? 'land.tileValue' : 'land.tileValues', { low, high })}</summary>
+                    <div className="ed-land__scroll">
+                      <div className="ed-land__grid" style={{ gridTemplateColumns: `repeat(${rc.w}, minmax(48px, 1fr))` }}>
+                        {quote.tiles.map((tile, i) => <span key={i} className={`ed-land__tile is-${tile.status}`}>
+                          {num(tile.value)}{tile.status !== 'paid' && <small>{t(tile.status === 'owned' ? 'land.tileOwned' : 'land.free')}</small>}
+                        </span>)}
+                      </div>
+                    </div>
+                  </details>
+                )}
                 <p className="ed-land__note" data-testid="land-note">
                   {quoteNote}
                 </p>

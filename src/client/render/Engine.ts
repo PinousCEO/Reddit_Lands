@@ -1,8 +1,13 @@
+import type { LandValueMap } from '../../shared/api/contracts';
 import * as THREE from 'three';
 import { registerAssets, type AssetDef } from '../../shared/assets/catalog';
-import { AMENITIES, amenityOf } from '../../shared/economy/amenity';
+import { AMENITIES, amenityOf, amenityPull } from '../../shared/economy/amenity';
+import type { Meeting } from '../../shared/economy/meetings';
+import { streetLight } from './residents/lamplight';
+import { seatAnchor, seatCell, placedSeat, type SeatRest } from '../../shared/economy/seating';
 import type { PlacedObject } from '../../shared/world/islandGenerator';
 import type { TerrainGrid } from '../../shared/world/terrain';
+import { islandFlyover } from './camera/islandFlyover';
 import { createCameraRig, type CameraRig } from './camera/cameraRig';
 import { MOODS, lerpMood, moodAtHour, moodNameAtHour, sunDirection, type Mood, type MoodName } from './lighting/moods';
 import { buildObjects, getKitModel, isViewTarget, terrainHintsFor, type ObjectRenderer } from './objects/objectRenderer';
@@ -10,17 +15,20 @@ import { createThumbnailer, type Thumbnailer } from './objects/thumbnail';
 import { createLotFx } from './fx/lotFx';
 import { createSmoke } from './fx/smoke';
 import { createSpray } from './fx/spray';
-import { ownerColor } from './landColors';
+import { landValueBands, ownerColor } from './landColors';
 import { blocksWalking, getBuiltinAsset } from '../../shared/assets/catalog';
-import { rectOf } from '../../shared/world/editor';
+import { MAX_CLAIM_SIDE, MAX_TILES_PER_PLAYER } from '../../shared/world/land';
+import { MAX_LOT, rectOf } from '../../shared/world/editor';
 import { Terrain } from '../../shared/world/terrain';
 import { createResidents, type NavWorld, type Residents, type VisitArrival } from './residents/residents';
+import type { Character } from './kit/chibiKit';
 import { createPostFx, type PostFx } from './post/postFx';
 import { QUALITY, type QualitySettings, type QualityTier } from './quality';
 import { sharedUniforms } from './shader/common';
+import { buildChampionGlow, type ChampionGlow, type GlowSource } from './championGlow';
 import { buildTerrainField, type TerrainField } from './terrain/terrainField';
 import { buildTerrainMesh, type TerrainMesh } from './terrain/terrainMesh';
-import { buildVegetation, type Vegetation } from './vegetation/grass';
+import { buildVegetation, vegetationFollow, type Vegetation } from './vegetation/grass';
 import { buildWater, type Water } from './water/water';
 
 export type IslandScene = {
@@ -69,9 +77,22 @@ export type EngineStats = {
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
+  readonly lampGlow = { value: 0 };
   readonly rig: CameraRig;
   readonly settings: QualitySettings;
   onSelect: ((object: PlacedObject | null, ground: { x: number; z: number } | null) => void) | null = null;
+  composingPostcard = false;
+  onActivitySelect: ((kind: 'golf' | 'photo' | 'record') => void) | null = null;
+  /** Buildings lit up because their owner holds an island crown (see championGlow.ts). */
+  private championGlow: ChampionGlow | null = null;
+  private glowIds: string[] = [];
+  private glowColor: string | undefined;
+  /** What the spotlight came from (the trophy, the golf flag): lit too, joined to each building by a line of light. */
+  private glowSource: THREE.Object3D | null = null;
+  /** The lit buildings' footprints: the rest of the island is shaded around them, like a lot being built on. */
+  private glowRects: { x0: number; y0: number; w: number; d: number }[] = [];
+  private readonly activityMeshes = new Map<THREE.Object3D, 'golf' | 'photo' | 'record'>();
+  onResidentSelect: ((who: Character) => void) | null = null;
   /** Number of frames rendered; tests wait on this. */
   frames = 0;
   /** Changes when the camera, canvas size, or sampled ground heights change. */
@@ -101,6 +122,7 @@ export class Engine {
   private readonly cursor: THREE.InstancedMesh;
   private readonly landMine: THREE.InstancedMesh;
   private readonly landOthers: THREE.InstancedMesh;
+  private priceOverlay: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
   /** Bright border around the player's own land. */
   private readonly landEdge: THREE.InstancedMesh;
   /** Milliseconds the last island rebuild took (profiling). */
@@ -117,6 +139,11 @@ export class Engine {
   private readonly spray = createSpray();
   private residents: Residents | null = null;
   private population = 0;
+  private followedResident: number | null = null;
+  private followedExtra: { who: Character; mesh: THREE.InstancedMesh; slot: number } | null = null;
+  private readonly actorMatrix = new THREE.Matrix4();
+  private readonly actorCenter = new THREE.Vector3();
+  private readonly walkingLimit: number;
   private shadowClock = 0;
   private lastPlaces: { objectId: string; licensed: boolean; attraction: number; visitorsToday: number; isNew: boolean }[] = [];
   private lotRect: { x0: number; y0: number; w: number; d: number } | null = null;
@@ -147,6 +174,11 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement, opts: EngineOptions, islandTiles = 40) {
     this.canvas = canvas;
     this.settings = QUALITY[opts.quality];
+    const crowd = import.meta.env.MODE === 'harbor'
+      ? { low: 28, medium: 60, high: 96 }
+      : { low: 10, medium: 22, high: 36 };
+    const previewCrowd = import.meta.env.MODE === 'harbor' ? Number(new URLSearchParams(location.search).get('crowd')) : 0;
+    this.walkingLimit = Number.isInteger(previewCrowd) && previewCrowd > 0 ? Math.min(600, previewCrowd) : crowd[this.settings.tier];
     this.adaptive = opts.adaptiveResolution ?? true;
     this.moodName = opts.initialMood ?? 'day';
     this.mood = MOODS[this.moodName];
@@ -198,7 +230,7 @@ export class Engine {
 
     const tile = new THREE.PlaneGeometry(0.94, 0.94);
     tile.rotateX(-Math.PI / 2);
-    this.cursor = new THREE.InstancedMesh(tile, this.cursorMaterial, 36);
+    this.cursor = new THREE.InstancedMesh(tile, this.cursorMaterial, Math.max(MAX_CLAIM_SIDE, MAX_LOT) ** 2);
     this.cursor.count = 0;
     this.cursor.renderOrder = 6;
     this.cursor.frustumCulled = false;
@@ -206,20 +238,22 @@ export class Engine {
     // Land ownership overlay (build mode): the player's tiles in soft white, other players' in coral.
     const landTile = new THREE.PlaneGeometry(0.98, 0.98);
     landTile.rotateX(-Math.PI / 2);
-    const landMesh = (color: string, opacity: number): THREE.InstancedMesh => {
+    const ownCapacity = Math.min(islandTiles ** 2, MAX_TILES_PER_PLAYER);
+    const landMesh = (color: string, opacity: number, capacity: number): THREE.InstancedMesh => {
       const mesh = new THREE.InstancedMesh(landTile, // Drawn on the ground, behind whatever stands on it: the tint and the border never cover what is being built.
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 700);
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), capacity);
       mesh.count = 0;
       mesh.renderOrder = 4;
       mesh.frustumCulled = false;
       this.scene.add(mesh);
       return mesh;
     };
-    this.landMine = landMesh('#fff7dc', 0.07);
-    this.landOthers = landMesh('#ffffff', 0.4);
-    const edgeStrip = new THREE.PlaneGeometry(1.06, 0.05);
+    this.landMine = landMesh('#fff7dc', 0.07, ownCapacity);
+    this.landOthers = landMesh('#ffffff', 0.4, islandTiles ** 2);
+    // Wide enough to read at island zoom in every build tool, not only on the Land tab.
+    const edgeStrip = new THREE.PlaneGeometry(1.1, 0.11);
     edgeStrip.rotateX(-Math.PI / 2);
-    this.landEdge = new THREE.InstancedMesh(edgeStrip, new THREE.MeshBasicMaterial({ color: '#fff3c2', transparent: true, opacity: 0.8, depthTest: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), 480);
+    this.landEdge = new THREE.InstancedMesh(edgeStrip, new THREE.MeshBasicMaterial({ color: '#fff8d6', transparent: true, opacity: 0.95, depthTest: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), 4 * ownCapacity);
     this.landEdge.count = 0;
     this.landEdge.renderOrder = 5;
     this.landEdge.frustumCulled = false;
@@ -311,8 +345,9 @@ export class Engine {
         spacing: this.settings.grassSpacing,
         flowers: this.settings.flowers,
       });
-      this.residents = createResidents(this.field, island.seed);
+      this.residents = createResidents(this.field, island.seed, this.walkingLimit);
       this.residents.setCount(this.population);
+      this.vegetation.group.visible = !this.priceOverlay;
       this.scene.add(this.terrain.mesh, this.water.mesh, this.vegetation.group, this.residents.group);
       this.shownTiles = grid.tiles.slice();
     }
@@ -325,9 +360,10 @@ export class Engine {
         this.scene.remove(this.objects.group);
         this.objects.dispose();
       }
-      this.objects = buildObjects(island.objects, field, spawned);
+      this.objects = buildObjects(island.objects, field, spawned, this.lampGlow);
       this.shownObjects = island.objects;
       this.scene.add(this.objects.group);
+      if (this.glowIds.length) this.rebuildGlow();
       this.smoke.setEmitters(this.objects.smokePoints);
       this.spray.setEmitters(this.objects.sprayPoints);
       this.renderer.shadowMap.needsUpdate = true;
@@ -442,37 +478,45 @@ export class Engine {
     const blocked = new Uint8Array(size * size);
     const road = new Uint8Array(size * size);
     const soft = new Uint8Array(size * size);
+    const lamps: number[] = [];
     for (let i = 0; i < blocked.length; i++) {
       if (island.grid.tiles[i] === Terrain.Sea) blocked[i] = 1;
       if (island.grid.tiles[i] === Terrain.Road) road[i] = 1;
     }
     for (const o of island.objects) {
       const def = getBuiltinAsset(o.assetId);
-      if (!def || def.walkable || def.onWater) continue;
+      if (!def || def.onWater) continue;
+      if (amenityOf(def) === 'light') lamps.push(Math.floor(o.z) * size + Math.floor(o.x));
+      if (def.walkable) continue;
       // The same rule as the economy's (blocksWalking): walls block, a tree or a bench is walked around.
       const layer = blocksWalking(def) ? blocked : soft;
+      const seat = layer === blocked ? seatCell(o,def,size) : -1;
       const r = rectOf(o, def);
       for (let y = r.y0; y < r.y0 + r.d; y++)
-        for (let x = r.x0; x < r.x0 + r.w; x++) if (x >= 0 && y >= 0 && x < size && y < size) layer[y * size + x] = 1;
+        for (let x = r.x0; x < r.x0 + r.w; x++) if (x >= 0 && y >= 0 && x < size && y < size) {
+          const cell = y * size + x;
+          (cell === seat ? soft : layer)[cell] = 1;
+        }
     }
-    return { size, blocked, road, soft };
+    return { size, blocked, road, soft, light: streetLight(size, blocked, lamps, AMENITIES.light.radius) };
   }
 
   /**
    * Tells the residents which places draw them and how strongly (from the
    * island's real books: today's visits, attraction, and whether it just opened).
    */
-  setPlaces(places: { objectId: string; licensed: boolean; attraction: number; visitorsToday: number; isNew: boolean; staff?: number }[]): void {
+  setPlaces(places: { objectId: string; licensed: boolean; attraction: number; visitorsToday: number; isNew: boolean; staff?: number; offers?: readonly unknown[]; coastalBusiness?: 'fishery' | 'pier' }[]): void {
     if (!this.residents || !this.shownObjects) return;
     const byId = new Map(this.shownObjects.map((o) => [o.id, o]));
-    const out = [];
+    const out: Parameters<Residents['setPlaces']>[0] = [];
     for (const p of places) {
       const o = byId.get(p.objectId);
       const def = o && getBuiltinAsset(o.assetId);
       if (!o || !def) continue;
       const r = rectOf(o, def);
-      const weight = p.licensed ? (1.5 + p.visitorsToday * 0.25) * (p.isNew ? 2.5 : 1) : p.attraction / 28 + p.visitorsToday * 0.12;
-      out.push({ id: p.objectId, x0: r.x0, y0: r.y0, w: r.w, d: r.d, kind: p.licensed ? ('shop' as const) : ('landmark' as const), weight, staff: p.licensed ? (p.staff ?? 0) : 0 });
+      const servesResidents = p.licensed || p.coastalBusiness === 'pier';
+      const weight = servesResidents ? (1.5 + p.visitorsToday * 0.25) * (p.isNew ? 2.5 : 1) : p.attraction / 28 + p.visitorsToday * 0.12;
+      out.push({ id: p.objectId, x0: r.x0, y0: r.y0, w: r.w, d: r.d, kind: servesResidents ? ('shop' as const) : ('landmark' as const), weight, staff: p.licensed ? (p.staff ?? 0) : 0 });
     }
     // Benches, fountains, statues and the like: idle residents stop by them too (see shared/economy/amenity.ts).
     const listed = new Set(out.map((x) => x.id));
@@ -482,11 +526,29 @@ export class Engine {
       const linger = def ? AMENITIES[amenityOf(def)].linger : 0;
       if (!def || linger <= 0) continue;
       const r = rectOf(o, def);
-      out.push({ id: o.id, x0: r.x0, y0: r.y0, w: r.w, d: r.d, kind: 'landmark' as const, weight: linger });
+      out.push({ id: o.id, x0: r.x0, y0: r.y0, w: r.w, d: r.d, kind: 'landmark', weight: linger });
+    }
+    const centers = places.flatMap(p => {
+      const o = byId.get(p.objectId);
+      return p.offers?.length && o && !getBuiltinAsset(o.assetId)?.hidden ? [{ id: o.id, x: o.x, z: o.z }] : [];
+    });
+    for (const p of out) {
+      const o = byId.get(p.id)!;
+      const def = getBuiltinAsset(o.assetId);
+      if (def && !def.onWater && amenityOf(def) === 'advert') {
+        p.advertises = centers.find(c => c.id !== o.id && amenityPull({ kind: 'advert', x: o.x, z: o.z }, c, centers) > 0)?.id;
+      }
+      const anchor = def && seatAnchor(def);
+      if (!anchor) continue;
+      p.seat = { ...placedSeat(o,anchor,getKitModel(o.assetId)?.fitScale), baseX:o.x, baseZ:o.z };
+      p.weight = 0;
     }
     this.lastPlaces = places;
     this.residents.setPlaces(out);
   }
+
+  setRests(rests: readonly SeatRest[]): void { this.residents?.setRests(rests); }
+  setMeeting(meeting: Meeting): void { this.residents?.setMeeting(meeting); }
 
   /** The object was tapped: give it a quick wobble. */
   bounceObject(id: string): void {
@@ -497,8 +559,7 @@ export class Engine {
   vanishObject(object: PlacedObject): void {
     if (!this.field) return;
     this.endRemovalEffect(object.id);
-    const effect = buildObjects([object], this.field);
-    effect.glow.value = this.mood.glow;
+    const effect = buildObjects([object], this.field, undefined, this.lampGlow);
     this.removalEffects.set(object.id, effect);
     this.scene.add(effect.group);
     effect.vanish(object.id, () => this.endRemovalEffect(object.id));
@@ -513,7 +574,7 @@ export class Engine {
   }
 
   /** Where the residents are and what they are doing (for tests and debugging). */
-  residentsSnapshot(): { x: number; z: number; mode: string; goal: string | null }[] {
+  residentsSnapshot(): ReturnType<Residents['snapshot']> {
     return this.residents?.snapshot() ?? [];
   }
 
@@ -521,9 +582,121 @@ export class Engine {
     return this.residents?.residentAt(index) ?? null;
   }
 
-  /** How many residents are out walking (capped by the quality tier). */
+  /** Hit-test the same instance transforms used for street, shop and ferry characters. */
+  visiblePastBuildings(point: THREE.Vector3): boolean {
+    const camera=this.rig.camera;
+    const projected=point.clone().project(camera);
+    const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(projected.x,projected.y),camera);
+    ray.far=ray.ray.origin.distanceTo(point);
+    return !this.objects?.pick(ray,true);
+  }
+
+  pickResidentAt(clientX: number, clientY: number, touch: boolean): Character | null {
+    if (!this.objects) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const pointer = new THREE.Vector2(2 * (clientX - rect.left) / rect.width - 1, 1 - 2 * (clientY - rect.top) / rect.height);
+    const caster = new THREE.Raycaster();
+    const camera = this.rig.camera;
+    caster.setFromCamera(pointer, camera);
+    const unitsPerPixel = (camera.top - camera.bottom) / (rect.height * camera.zoom);
+    const foot = new THREE.Vector3(), head = new THREE.Vector3(), hit = new THREE.Vector3();
+    let nearest = Infinity;
+    const picked: { who: Character | null } = { who: null };
+    this.scene.traverseVisible(mesh => {
+      const actors: Character[] | undefined = mesh.userData.characters;
+      if (!actors || !(mesh instanceof THREE.InstancedMesh)) return;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, this.actorMatrix);
+        this.actorMatrix.premultiply(mesh.matrixWorld);
+        const seated = actors[i].role === 'passenger';
+        foot.set(0, seated ? .26 : .14, 0).applyMatrix4(this.actorMatrix);
+        head.set(0, seated ? .76 : .86, 0).applyMatrix4(this.actorMatrix);
+        const scale = this.actorMatrix.getMaxScaleOnAxis();
+        const radius = .20 * scale + Math.min(.15 * scale, (touch ? 6 : 2) * unitsPerPixel);
+        const gap = caster.ray.distanceSqToSegment(foot, head, hit);
+        if (gap > radius * radius) continue;
+        const distance = hit.distanceTo(caster.ray.origin) - Math.sqrt(radius * radius - gap);
+        if (distance < nearest) { nearest = distance; picked.who = actors[i]; }
+      }
+    });
+    if (!picked.who) return null;
+    caster.far = nearest;
+    const tracked = picked.who.role === 'resident' && picked.who.id === this.followedResident;
+    return !tracked && this.objects.pick(caster, true) ? null : picked.who;
+  }
+
+  focusCharacter(who: Character): boolean {
+    if (who.role === 'resident') return this.focusResident(who.id);
+    this.focusResident(null);
+    this.scene.traverseVisible(mesh => {
+      const actors: Character[] | undefined = mesh.userData.characters;
+      if (!actors || !(mesh instanceof THREE.InstancedMesh)) return;
+      const slot = actors.findIndex((a, i) => i < mesh.count && a.role === who.role && a.seed === who.seed && a.id === who.id && a.shop === who.shop);
+      if (slot >= 0) this.followedExtra = { who, mesh, slot };
+    });
+    const at = this.extraPosition();
+    if (!at) return false;
+    this.rig.track(at, this.residentZoom());
+    return true;
+  }
+
+  private extraPosition(): THREE.Vector3 | null {
+    const a = this.followedExtra;
+    if (!a || !a.mesh.parent || a.slot >= a.mesh.count) return null;
+    const current: Character = a.mesh.userData.characters[a.slot];
+    if (current.id !== a.who.id || current.seed !== a.who.seed || current.shop !== a.who.shop) return null;
+    a.mesh.getMatrixAt(a.slot, this.actorMatrix);
+    return this.actorCenter.set(0, .55, 0).applyMatrix4(this.actorMatrix).applyMatrix4(a.mesh.matrixWorld);
+  }
+
+  /** Pick a walker on the street near a storefront with a clear initial camera view. */
+  residentNearStorefront(tx: number, tz: number): number | null {
+    if (!this.residents?.group.children.length || !this.field || !this.objects) return null;
+    const people = this.residents.snapshot();
+    const direction = this.rig.camera.getWorldDirection(new THREE.Vector3()).negate();
+    const street = people.map((p, id) => ({ p, id })).filter(({ p }) => p.visible);
+    const candidates = street.map(({ p, id }) => {
+      const distance = Math.hypot(p.x - tx - 1, p.z - tz - 1.5);
+      const facing = Math.sin(p.yaw) * direction.x + Math.cos(p.yaw) * direction.z;
+      const nearby = street.filter(({ p: other }) => {
+        const gap = Math.hypot(p.x - other.x, p.z - other.z);
+        return gap > .38 && gap < 1.7;
+      }).length;
+      // Favor a lively patch of street, with enough space to distinguish each walker.
+      const score = distance - Math.min(nearby, 3) - 1.25 * facing + (p.mode === 'walk' ? 0 : 1);
+      return { id, p, score };
+    }).sort((a, b) => a.score - b.score);
+    // Ray from the chest towards the eye so buildings behind the subject never count.
+    const sight = new THREE.Raycaster(undefined, direction, .02, this.rig.camera.far);
+    for (const { id, p } of candidates.slice(0, 24)) {
+      const x = p.x - this.field.size / 2, z = p.z - this.field.size / 2;
+      sight.ray.origin.set(x, Math.max(0, this.field.heightAt(x, z)) + .28, z);
+      if (!this.objects.pick(sight, true)) return id;
+    }
+    return candidates[0]?.id ?? null;
+  }
+
+  focusResident(id: number | null): boolean {
+    this.followedExtra = null;
+    const person = id !== null ? this.residentAt(id) : null;
+    this.followedResident = person ? id : null;
+    this.residents?.spotlight(this.followedResident);
+    if (!person || !this.field) return false;
+    const x = person.x - this.field.size / 2, z = person.z - this.field.size / 2;
+    this.rig.track(new THREE.Vector3(x, Math.max(0, this.field.heightAt(x,z)) + .28 + (person.lift ?? 0), z), this.residentZoom());
+    return true;
+  }
+
+  private residentZoom(): number {
+    const { top, bottom } = this.rig.camera;
+    // An adult model occupies about .45 world units vertically when projected.
+    const pixels = THREE.MathUtils.clamp(this.height * .19, 80, 156);
+    return THREE.MathUtils.clamp(pixels * (top - bottom) / (this.height * .45), 1, this.rig.controls.maxZoom);
+  }
+
+  /** Logical island population; drawing remains capped by detail level. */
   setPopulation(n: number): void {
-    this.population = Math.min(n, this.settings.tier === 'low' ? 10 : this.settings.tier === 'medium' ? 22 : 36);
+    this.population = n;
     this.residents?.setCount(this.population);
   }
 
@@ -543,10 +716,31 @@ export class Engine {
     return this.thumbnailer.render(assetId, px);
   }
 
+  residentPortrait(seed: number, id: number, staff = false): Promise<string | null> {
+    this.thumbnailer ??= createThumbnailer(this.renderer);
+    return this.thumbnailer.resident(seed, id, staff);
+  }
+
   /** Registers an asset definition and returns its picture (used by previews and the review gallery). */
   previewAsset(def: AssetDef, px = 128): string | null {
     registerAssets([def]);
     return this.thumbnail(def.id, px);
+  }
+
+  registerActivityMesh(mesh: THREE.Object3D, kind: 'golf' | 'photo' | 'record'): () => void {
+    this.activityMeshes.set(mesh, kind);
+    return () => { this.activityMeshes.delete(mesh); };
+  }
+
+  private pickActivityAt(x: number, y: number): 'golf' | 'photo' | 'record' | undefined {
+    const rect = this.canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(2 * (x - rect.left) / rect.width - 1, 1 - 2 * (y - rect.top) / rect.height), this.rig.camera);
+    const hit = ray.intersectObjects([...this.activityMeshes.keys()], false)[0];
+    if (!hit) return;
+    ray.far = hit.distance - .001;
+    if (this.objects?.pick(ray, true)) return;
+    return this.activityMeshes.get(hit.object);
   }
 
   /** In the editor, even untouched scenery is selectable. */
@@ -643,6 +837,90 @@ export class Engine {
   }
 
   /** Glides the camera to frame the given land. */
+  /** Lights up these buildings (a champion's), or none. Kept across island refreshes until changed. */
+  glowObjects(ids: readonly string[], color?: string, source: THREE.Object3D | null = null): void {
+    if (color === this.glowColor && source === this.glowSource && ids.length === this.glowIds.length && ids.every((id, i) => id === this.glowIds[i])) return;
+    this.glowIds = [...ids];
+    this.glowColor = color;
+    this.glowSource = ids.length ? source : null;
+    this.rebuildGlow();
+  }
+
+  /** The source's meshes where they stand in the world, and its footprint. */
+  private sourceGlow(): { glow: GlowSource; rect: { x0: number; y0: number; w: number; d: number } } | null {
+    const root = this.glowSource;
+    if (!root || !this.field || !root.parent) return null;
+    root.updateWorldMatrix(true, true);
+    const parts: GlowSource['parts'] = [];
+    const all = new THREE.Box3();
+    const moving = new Set<THREE.Object3D>();
+    root.getObjectByName('record-specimen')?.traverse(node => moving.add(node));
+    root.traverse(node => {
+      const mesh = node as THREE.Mesh;
+      // The record fish swims about in its tank: a still glow would be left behind. Glass and water are seen
+      // through, so an outline drawn behind them would fill them with gold: they keep their own look.
+      if (!mesh.isMesh || !mesh.visible || !mesh.geometry || moving.has(mesh)) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      if (materials.some(m => m.transparent || m.opacity < 1)) return;
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const box = mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
+      all.union(box);
+      parts.push({ geometry: mesh.geometry, matrix: mesh.matrixWorld.clone(), height: box.max.y - box.min.y, radius: Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2 });
+    });
+    if (all.isEmpty()) return null;
+    const half = this.field.size / 2;
+    const foot = new THREE.Vector3((all.min.x + all.max.x) / 2, all.min.y, (all.min.z + all.max.z) / 2);
+    const w = all.max.x - all.min.x, d = all.max.z - all.min.z;
+    return { glow: { parts, foot, height: all.max.y - all.min.y, radius: Math.max(w, d) / 2 },
+      rect: { x0: all.min.x + half, y0: all.min.z + half, w, d } };
+  }
+
+  /** Frames everything the spotlight lit, the source included: close on a few, the whole island when they are spread out. */
+  frameGlow(): void {
+    const rects = this.glowRects;
+    if (!rects.length) return;
+    if (!this.field) return;
+    const half = this.field.size / 2;
+    const x0 = Math.min(...rects.map(r => r.x0)), x1 = Math.max(...rects.map(r => r.x0 + r.w));
+    const z0 = Math.min(...rects.map(r => r.y0)), z1 = Math.max(...rects.map(r => r.y0 + r.d));
+    // Seen from the corner, a patch of ground spans about its diagonal across the screen and half that up it.
+    const diagonal = Math.hypot(x1 - x0, z1 - z0);
+    const cam = this.rig.camera;
+    const wide = (cam.right - cam.left) / (diagonal * 1.15 + 3);
+    // The spotlight's caption takes the bottom third: fit the picture into the rest.
+    const tall = (cam.top - cam.bottom) * 0.62 / (diagonal * 0.62 + 4);
+    const zoom = THREE.MathUtils.clamp(Math.min(wide, tall), 0.9, 3.4);
+    const cx = (x0 + x1) / 2 - half, cz = (z0 + z1) / 2 - half;
+    // Aim a little in front of the middle (towards the camera) so the picture sits above the caption.
+    const lead = 1.2 + diagonal * 0.12;
+    const az = THREE.MathUtils.degToRad(38);
+    this.rig.focus(new THREE.Vector3(cx + Math.sin(az) * lead, Math.max(0, this.field.heightAt(cx, cz)) + 0.3, cz + Math.cos(az) * lead), zoom, 1.1);
+  }
+
+  private rebuildGlow(): void {
+    if (this.championGlow) {
+      this.scene.remove(this.championGlow.group);
+      this.championGlow.dispose();
+      this.championGlow = null;
+    }
+    const parts = this.glowIds.length && this.objects ? this.objects.glowParts(this.glowIds) : [];
+    this.glowRects = this.glowIds.flatMap(id => {
+      const o = this.shownObjects?.find(x => x.id === id);
+      const def = o && getBuiltinAsset(o.assetId);
+      if (!o || !def) return [];
+      const turned = Math.round(o.rot / (Math.PI / 2)) % 2 !== 0;
+      const [w, d] = turned ? [def.footprint[1], def.footprint[0]] : def.footprint;
+      return [{ x0: o.x - w / 2, y0: o.z - d / 2, w, d }];
+    });
+    const source = parts.length ? this.sourceGlow() : null;
+    // The source first: only eight places can be lit in the dimmed island, and it must be one of them.
+    if (source) this.glowRects.unshift(source.rect);
+    this.refreshSpot();
+    if (!parts.length) return;
+    this.championGlow = buildChampionGlow(parts, this.glowColor, source?.glow);
+    this.scene.add(this.championGlow.group);
+  }
+
   focusLand(claims: readonly { x0: number; y0: number; w: number; d: number }[]): void {
     if (!this.field || claims.length === 0) return;
     const half = this.field.size / 2;
@@ -676,6 +954,10 @@ export class Engine {
       target = this.choosing ? 0.86 : 0.8;
     } else if (rects.length === 0 && this.choosing) {
       target = 0.72;
+    } else if (rects.length === 0 && this.glowRects.length && this.inputMode === 'view') {
+      // A champion's buildings: the island dims around them.
+      rects = this.glowRects.slice(0, 8);
+      target = 0.62;
     }
     this.spotTarget = target;
     const u = sharedUniforms.uSpotRects.value;
@@ -703,6 +985,124 @@ export class Engine {
     this.cursorMaterial.opacity = this.spot > 0.05 ? (this.lotBusy ? 0.1 + 0.08 * Math.sin(sharedUniforms.uTime.value * 6) : 0.14) : 0.45;
   }
 
+  setLandPrices(map: LandValueMap | null): void {
+    if (this.priceOverlay) {
+      this.priceOverlay.removeFromParent();
+      this.priceOverlay.geometry.dispose();
+      this.priceOverlay.material.dispose();
+      this.priceOverlay = null;
+    }
+    // Tall grass tufts obscure the contour at grazing camera angles.
+    if (this.vegetation) this.vegetation.group.visible = true;
+    if (!map || !this.field || map.width !== this.field.size) return;
+    if (this.vegetation) this.vegetation.group.visible = false;
+    const bands = landValueBands(map.base).map(band => ({ max: band.max, tint: new THREE.Color(band.color) }));
+    const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+    const uvs: number[] = [], edges: number[] = [], elevations: number[] = [];
+    const half = map.width / 2;
+    const zones = map.values.map(value => value > 0 ? bands.findIndex(band => value <= band.max) : -1);
+    const offsets = [[0, 0], [0, 1], [1, 1], [1, 0], [0.5, 0.5]];
+    for (let i = 0; i < zones.length; i++) {
+      const zone = zones[i];
+      if (zone < 0) continue;
+      const tint = bands[zone].tint;
+      const col = i % map.width;
+      // Only boundaries between price bands or unavailable ground receive a contour.
+      const left = Number(col === 0 || zones[i - 1] !== zone);
+      const right = Number(col === map.width - 1 || zones[i + 1] !== zone);
+      const top = Number(zones[i - map.width] !== zone);
+      const bottom = Number(zones[i + map.width] !== zone);
+      const start = positions.length / 3;
+      for (const [dx, dz] of offsets) {
+        const x = i % map.width - half + dx;
+        const z = Math.floor(i / map.width) - half + dz;
+        positions.push(x, Math.max(0, this.field.heightAt(x, z)) + 0.055, z);
+        colors.push(tint.r, tint.g, tint.b);
+        uvs.push(dx, dz);
+        edges.push(left, right, top, bottom);
+        elevations.push(-1);
+      }
+      for (let j = 0; j < 4; j++) indices.push(start + 4, start + j, start + (j + 1) % 4);
+
+      // One vertical curtain per boundary. The more expensive zone supplies the color on shared edges.
+      const neighbors = [col === 0 ? -1 : zones[i - 1], zones[i + map.width] ?? -1,
+        col + 1 === map.width ? -1 : zones[i + 1], zones[i - map.width] ?? -1];
+      for (let side = 0; side < 4; side++) {
+        if (zone <= neighbors[side]) continue;
+        const wall = positions.length / 3;
+        for (let end = 0; end < 2; end++) {
+          const corner = (start + (side + end) % 4) * 3;
+          const x = positions[corner], y = positions[corner + 1], z = positions[corner + 2];
+          for (const height of [0, 1]) {
+            positions.push(x, y + height * 0.95, z);
+            colors.push(tint.r, tint.g, tint.b);
+            uvs.push(end, height);
+            edges.push(0, 0, 0, 0);
+            elevations.push(height);
+          }
+        }
+        indices.push(wall, wall + 2, wall + 1, wall + 1, wall + 2, wall + 3);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setAttribute('elevation', new THREE.Float32BufferAttribute(elevations, 1));
+    geometry.setAttribute('boundary', new THREE.Float32BufferAttribute(edges, 4));
+    geometry.setIndex(indices);
+    this.priceOverlay = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
+      uniforms: { uTime: sharedUniforms.uTime, uMotion: { value: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1 } },
+      vertexShader: `
+        attribute vec4 boundary;
+        attribute float elevation;
+        uniform float uTime;
+        uniform float uMotion;
+        varying vec2 vTile;
+        varying vec4 vBoundary;
+        varying vec3 vTint;
+        varying float vElevation;
+        void main() {
+          vElevation = elevation;
+          vTile = uv;
+          vTint = color;
+          vBoundary = boundary;
+          vec3 p = position;
+          if (elevation > 0.) {
+            float phase = uTime * .32 * uMotion;
+            p.y += .12 * sin(dot(p.xz, vec2(.52, .34)) - phase)
+                 + .08 * sin(dot(p.xz, vec2(-.27, .65)) + phase * .7);
+          }
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+        }`,
+      fragmentShader: `
+        varying vec2 vTile;
+        varying vec4 vBoundary;
+        varying vec3 vTint;
+        varying float vElevation;
+        void main() {
+          vec4 dist = vec4(vTile.x, 1. - vTile.x, vTile.y, 1. - vTile.y) + (1. - vBoundary);
+          float d = min(min(dist.x, dist.y), min(dist.z, dist.w));
+          float aa = clamp(fwidth(d), .001, .035);
+          if (vElevation >= 0.) {
+            float haze = 1. - smoothstep(0., 1., vElevation);
+            gl_FragColor = vec4(vTint * 1.12, .60 * haze * haze);
+          } else {
+            float rim = 1. - smoothstep(.014, .025 + aa, d);
+            float halo = exp(-d * 15.);
+            vec3 light = vTint * (1. + .3 * rim);
+            gl_FragColor = vec4(light, .13 + .42 * halo + .43 * rim);
+          }
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    this.priceOverlay.name = 'land-prices';
+    this.priceOverlay.renderOrder = 3;
+    this.scene.add(this.priceOverlay);
+  }
+
   /** Shows which tiles belong to the player and which to others (pass an empty list to hide). */
   setLand(claims: readonly { owner: string; x0: number; y0: number; w: number; d: number }[], viewerId: string | null): void {
     if (!this.field) return;
@@ -716,7 +1116,7 @@ export class Engine {
       for (let y = c.y0; y < c.y0 + c.d; y++)
         for (let x = c.x0; x < c.x0 + c.w; x++) {
           const i = c.owner === viewerId ? a++ : b++;
-          if (i >= 700) continue;
+          if (i >= mesh.instanceMatrix.count) continue;
           const wx = x + 0.5 - half;
           const wz = y + 0.5 - half;
           m.makeTranslation(wx, Math.max(0, this.field.heightAt(wx, wz)) + 0.045, wz);
@@ -739,7 +1139,7 @@ export class Engine {
         [1, 0, true],
       ];
       for (const [dx, dy, upright] of sides) {
-        if (own.has(`${x + dx},${y + dy}`) || e >= 480) continue;
+        if (own.has(`${x + dx},${y + dy}`) || e >= this.landEdge.instanceMatrix.count) continue;
         const wx = x + 0.5 + dx * 0.5 - half;
         const wz = y + 0.5 + dy * 0.5 - half;
         m.makeTranslation(wx, Math.max(0, this.field.heightAt(wx, wz)) + 0.07, wz);
@@ -749,8 +1149,8 @@ export class Engine {
     }
     this.landEdge.count = e;
     this.landEdge.instanceMatrix.needsUpdate = true;
-    this.landMine.count = Math.min(a, 700);
-    this.landOthers.count = Math.min(b, 700);
+    this.landMine.count = Math.min(a, this.landMine.instanceMatrix.count);
+    this.landOthers.count = Math.min(b, this.landOthers.instanceMatrix.count);
     this.landMine.instanceMatrix.needsUpdate = true;
     this.landOthers.instanceMatrix.needsUpdate = true;
   }
@@ -763,7 +1163,7 @@ export class Engine {
     }
     const half = this.field.size / 2;
     const m = new THREE.Matrix4();
-    const n = Math.min(tiles.length, 36);
+    const n = Math.min(tiles.length, this.cursor.instanceMatrix.count);
     for (let i = 0; i < n; i++) {
       const wx = tiles[i][0] + 0.5 - half;
       const wz = tiles[i][1] + 0.5 - half;
@@ -817,6 +1217,10 @@ export class Engine {
     return this.rig.camera.zoom;
   }
 
+  groundHeight(x: number, z: number): number {
+    return Math.max(0, this.field?.heightAt(x, z) ?? 0);
+  }
+
   /** Stops (or resumes) camera panning, while something on the island is being dragged. */
   holdCamera(on: boolean): void {
     this.rig.controls.enabled = !on;
@@ -851,6 +1255,24 @@ export class Engine {
     };
   }
 
+  private flyover: ReturnType<typeof islandFlyover> | null = null;
+
+  startFlyover(done: () => void): () => void {
+    const beacon = this.shownObjects?.find(o => o.assetId === 'builtin:lighthouse');
+    const pos = beacon && this.objects?.worldPositionOf(beacon.id);
+    const height = beacon && this.objects ? this.objects.heightOf(beacon.id) : 0;
+    const lantern = pos?.clone().add(new THREE.Vector3(0, height * .83, 0));
+    const center = new THREE.Vector3(0, (this.field?.heightAt(0, 0) ?? 0) + 1, 0);
+    const shot = islandFlyover(this.scene, this.rig, center, lantern, () => { stop(); done(); });
+    const stop = () => {
+      if (this.flyover !== shot) return;
+      shot.dispose();
+      this.flyover = null;
+    };
+    this.flyover = shot;
+    return stop;
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;
@@ -870,8 +1292,11 @@ export class Engine {
 
   dispose(): void {
     this.stop();
+    this.flyover?.dispose();
+    this.flyover = null;
     this.cleanup.forEach((fn) => fn());
     this.disposeIsland();
+    this.setLandPrices(null);
     this.thumbnailer?.dispose();
     this.lotFx.dispose();
     this.smoke.dispose();
@@ -897,6 +1322,7 @@ export class Engine {
     this.last = nowMs;
     sharedUniforms.uTime.value += dt;
     this.post.diorama.uniforms.uTime.value = sharedUniforms.uTime.value;
+    this.championGlow?.tick(dt);
 
     if (this.moodTween) {
       this.moodTween.t = Math.min(1, this.moodTween.t + dt / this.moodTween.dur);
@@ -928,6 +1354,21 @@ export class Engine {
         this.renderer.shadowMap.needsUpdate = true;
       }
     }
+    let subject: THREE.Vector3 | null = null;
+    if ((this.followedResident !== null || this.followedExtra) && this.field) {
+      subject = this.extraPosition();
+      if (this.followedResident !== null) {
+        const who = this.residentAt(this.followedResident);
+        if (who) {
+          const x = who.x - this.field.size / 2, z = who.z - this.field.size / 2;
+          subject = this.actorCenter.set(x, Math.max(0, this.field.heightAt(x, z)) + .28 + (who.lift ?? 0), z);
+        }
+      }
+    }
+    // Grass around a followed resident lies down so the blades in front cannot hide them.
+    const lieDown = vegetationFollow.value;
+    lieDown.w += ((subject ? 1 : 0) - lieDown.w) * Math.min(1, dt * 4);
+    if (subject) lieDown.set(subject.x, subject.z, lieDown.z, lieDown.w);
     // Terrain eases toward its target; new objects pop in.
     this.field?.tick(dt);
     if (this.objects?.tick(dt)) this.renderer.shadowMap.needsUpdate = true;
@@ -937,9 +1378,19 @@ export class Engine {
     }
 
     const zoom = this.rig.camera.zoom;
-    this.rig.update(dt);
+    if (this.flyover) this.flyover.update(nowMs);
+    else this.rig.update(dt, subject);
     // A focus tween can change only zoom, outside OrbitControls' input handling.
     if (this.rig.camera.zoom !== zoom) this.groundProjectionRevision++;
+    const focus: THREE.Vector3 = this.post.diorama.uniforms.uResidentFocus.value;
+    if (subject) this.rig.camera.updateMatrixWorld();
+    this.objects?.updateCover(subject, this.rig.camera, dt);
+    if (subject) {
+      this.actorCenter.project(this.rig.camera);
+      focus.x = .5 + .5 * this.actorCenter.x;
+      focus.y = .5 + .5 * this.actorCenter.y;
+    }
+    focus.z = THREE.MathUtils.damp(focus.z, subject ? 1 : 0, 10, dt);
     this.renderer.info.reset();
     this.post.composer.render(dt);
     this.frames++;
@@ -990,7 +1441,8 @@ export class Engine {
       u.uHorizon.value.set(m.horizon);
       u.uSparkle.value = m.sparkle;
     }
-    if (this.objects) this.objects.glow.value = m.glow;
+    this.lampGlow.value = m.glow;
+    this.residents?.setNight(m.glow >= 0.65);
     if (this.post.bloom) this.post.bloom.strength = m.bloom;
     const d = this.post.diorama.uniforms;
     d.uShadowTint.value.set(m.shadowTint);
@@ -1019,6 +1471,8 @@ export class Engine {
       this.height = h;
       this.groundProjectionRevision++;
       this.applySize();
+      if (this.followedResident !== null) this.focusResident(this.followedResident);
+      else if (this.followedExtra) this.focusCharacter(this.followedExtra.who);
     };
     const ro = new ResizeObserver(resize);
     ro.observe(this.canvas);
@@ -1033,10 +1487,11 @@ export class Engine {
     this.cleanup.push(() => document.removeEventListener('visibilitychange', onVis));
 
     if (!interactive) return;
-    let down: { id: number; x: number; y: number; tolerance: number } | null = null;
+    let down: { id: number; x: number; y: number; tolerance: number; resident: Character | null } | null = null;
     const onDown = (e: PointerEvent): void => {
       down = e.isPrimary && e.button === 0 && this.inputMode === 'view'
-        ? { id: e.pointerId, x: e.clientX, y: e.clientY, tolerance: e.pointerType === 'touch' ? 10 : 6 }
+        ? { id: e.pointerId, x: e.clientX, y: e.clientY, tolerance: e.pointerType === 'touch' ? 10 : 6,
+            resident: !this.composingPostcard && this.onResidentSelect ? this.pickResidentAt(e.clientX, e.clientY, e.pointerType === 'touch') : null }
         : null;
     };
     const onMove = (e: PointerEvent): void => {
@@ -1046,8 +1501,23 @@ export class Engine {
     const onUp = (e: PointerEvent): void => {
       onMove(e);
       if (!down || e.pointerId !== down.id) return;
+      const resident = down.resident;
       down = null;
       if (!this.objects || this.inputMode !== 'view') return;
+      if (this.composingPostcard) {
+        const rect=this.canvas.getBoundingClientRect();
+        const pointer=new THREE.Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height);
+        const ray=new THREE.Raycaster();ray.setFromCamera(pointer,this.rig.camera);
+        const at=ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),new THREE.Vector3());
+        if(at){at.y=this.groundHeight(at.x,at.z);this.rig.focus(at,this.rig.camera.zoom,.33);}
+        return;
+      }
+      // The walker can move between touch-down and release. Keep the person the finger actually landed on.
+      if (resident && this.onResidentSelect) { this.onResidentSelect(resident); return; }
+      if (this.onActivitySelect) {
+        const activity = this.pickActivityAt(e.clientX, e.clientY);
+        if (activity) { this.onActivitySelect(activity); return; }
+      }
       const hit = this.pickAt(e.clientX, e.clientY, false);
       if (hit) this.focusObject(hit.id);
       this.onSelect?.(hit, hit ? null : this.groundAt(e.clientX, e.clientY));

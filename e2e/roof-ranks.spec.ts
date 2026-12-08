@@ -10,13 +10,15 @@ test('roof medals follow the ledger’s three leading operators as shops open', 
   const kv = createMemoryKv();
   let now = 4_000 * SLICE_MS;
   const island = createIsland('roof-medals', now);
+  const names = ['juniper', 'rowan', 'fern', 'reed'];
   const shops = ['cafe', 'bakery', 'townhouse', 'cottage'].map((type, i) => {
     const site = island.objects.find(o => o.assetId === 'builtin:' + type)!;
-    site.ownerName = ['juniper', 'rowan', 'fern', 'reed'][i]!;
-    site.owner = 't2_' + site.ownerName;
     site.assetId = i % 2 ? 'builtin:bakery' : 'builtin:cafe';
     return site;
   });
+  // A café or bakery with an owner opens by itself, so the others get their owners later on.
+  const own = (i: number) => { shops[i]!.ownerName = names[i]!; shops[i]!.owner = 't2_' + names[i]; };
+  own(0);
   await storeIsland(kv, island);
   const api = createApi({ kv, now: () => now, getContext: req => {
     const name = req.headers.get('operator') ?? 'visitor';
@@ -41,6 +43,8 @@ test('roof medals follow the ledger’s three leading operators as shops open', 
   const medals = page.getByRole('img', { name: /Owner ranked #/ });
   await expect(medals).toHaveCount(1);
 
+  for (const i of [1, 2, 3]) own(i);
+  await storeIsland(kv, island);
   for (const shop of shops.slice(1)) await openShop(shop);
   now += 120 * SLICE_MS;
   await page.evaluate(() => (window as unknown as {

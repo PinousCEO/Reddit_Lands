@@ -51,13 +51,14 @@ const BUILTIN: Record<string, AmenityKind> = {
   'builtin:tree_pine': 'greenery',
   'builtin:bush': 'greenery',
   'builtin:boat': 'art',
+  'builtin:photo_frame': 'art',
 };
 
 export const cleanAmenity = (v: unknown): AmenityKind | undefined => ((AMENITY_KINDS as readonly unknown[]).includes(v) ? (v as AmenityKind) : undefined);
 
 /** The use of an object. Buildings have none: they are the shops. */
 export const amenityOf = (def: AssetDef): AmenityKind => {
-  if (def.category === 'building' || def.hidden) return 'none';
+  if (def.category === 'building' || def.coastalUse || def.hidden) return 'none';
   const known = BUILTIN[def.id];
   if (known) return known;
   if (def.amenity) return def.amenity;
@@ -71,7 +72,7 @@ export const guessAmenity = (text: string, category: 'nature' | 'decor' | 'landm
   const t = text.toLowerCase();
   const has = (...w: string[]): boolean => w.some((x) => t.includes(x));
   if (has('sign', 'billboard', 'banner', 'poster', 'advert', 'promo', 'board', 'flag', '간판', '광고', '홍보', '현수막', '입간판', '표지', '포스터', '배너', '전단', '안내판', '팻말', 'placard', 'flyer', 'noticeboard')) return 'advert';
-  if (has('bench', 'chair', 'seat', 'sofa', 'table', 'swing seat', 'hammock', 'picnic', 'pavilion', 'gazebo', '벤치', '의자', '테이블', '정자', '쉼터')) return 'seating';
+  if (has('bench', 'chair', 'seat', 'sofa', 'stool', 'table', 'hammock', 'picnic', 'pavilion', 'gazebo', '벤치', '의자', '소파', '테이블', '정자', '쉼터')) return 'seating';
   if (has('lamp', 'lantern', 'light', 'torch', 'candle', '가로등', '등불', '조명', '랜턴')) return 'light';
   if (has('fountain', 'pond', 'well', 'waterfall', 'pool', '분수', '연못', '우물', '폭포')) return 'water';
   if (has('slide', 'swing', 'seesaw', 'playground', 'sandbox', 'carousel', 'ferris', 'ride', '미끄럼틀', '그네', '놀이', '회전목마', '관람차')) return 'play';

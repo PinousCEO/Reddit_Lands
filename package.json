@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --config vite.standalone.config.ts",
+    "dev:harbor": "vite --config vite.standalone.config.ts --mode harbor --port 5188 --strictPort",
     "dev:reddit": "devvit playtest",
     "build": "vite build",
     "build:standalone": "vite build --config vite.standalone.config.ts",

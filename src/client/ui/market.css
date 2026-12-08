@@ -292,6 +292,9 @@ body:has(.market-veil) :is(.guide, .guide-pill) { visibility: hidden; }
   .market-card__text { padding: 9px 10px 0; }
   .market-card__text h3 { font-size: 15.5px; }
   .market-card__text p { font-size: 12px; }
+  /* Size, build cost and sales do not fit one narrow line: they wrap instead of being cut off. */
+  .market-card__text .mk-card__facts { white-space: normal; overflow: visible; line-height: 1.35; }
+  .market-card__text .mk-card__facts > span { white-space: nowrap; }
   .market-card__foot { padding: 9px 10px 10px; }
   .market-card .mk-buy, .shelf-owned, .shelf-manage { height: 40px; font-size: 13.5px; }
   .shelf-actions { gap: 6px; }

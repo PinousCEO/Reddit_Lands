@@ -1,7 +1,10 @@
+import { MAX_POPULATION } from '../../../shared/economy/sim';
 import * as THREE from 'three';
-import { hash2 } from '../../../shared/core/rng';
-import { GeoBuilder, ball, xf } from '../kit/builder';
-import { createObjectMaterial } from '../objects/objectRenderer';
+import type { SeatRest } from '../../../shared/economy/seating';
+import type { Meeting } from '../../../shared/economy/meetings';
+import { hash2, hashString } from '../../../shared/core/rng';
+import { chibiLook, type Look } from '../kit/chibiKit';
+import { chibiCrowd } from './chibiCrowd';
 import type { TerrainField } from '../terrain/terrainField';
 
 /**
@@ -30,6 +33,7 @@ export type NavWorld = {
   soft?: Uint8Array;
   /** 1 = road tile (cheaper to walk, so paths follow streets). */
   road: Uint8Array;
+  light?: Uint8Array;
 };
 
 export type Place = {
@@ -40,13 +44,19 @@ export type Place = {
   w: number;
   d: number;
   kind: 'shop' | 'landmark';
+  advertises?: string;
+  seat?: { x: number; z: number; height: number; yaw: number; baseX: number; baseZ: number };
   /** Relative pull for idle residents (from real visit counts, attraction, newness). */
   weight: number;
   /** People working here: they stand by the door, and the line moves faster. */
   staff?: number;
 };
 
-type ResidentSnapshot = Pick<Walker, 'x' | 'z' | 'mode' | 'goal'>;
+export type StreetActivity =
+  | { kind: 'reading' | 'following' | 'browsing'; shopId: string }
+  | { kind: 'greeting' | 'recommending' | 'listening'; peer: number; shopId?: string };
+
+type ResidentSnapshot = Pick<Walker, 'x' | 'z' | 'yaw' | 'mode' | 'goal'> & { visible: boolean; lift?: number; likedShop?: string; activity?: StreetActivity };
 
 /** Called once when a real visit reaches its destination or is cancelled. */
 export type VisitArrival = (actor: number, at: { x: number; z: number } | null) => void;
@@ -56,6 +66,9 @@ export type Residents = {
   setCount: (n: number) => void;
   setWorld: (world: NavWorld) => void;
   setPlaces: (places: Place[]) => void;
+  setRests: (rests: readonly SeatRest[]) => void;
+  setNight: (night: boolean) => void;
+  setMeeting: (meeting: Meeting) => void;
   /** A resident really went there (from the simulation). `buying` puts them in the line; otherwise they only come to look. */
   sendTo: (resident: number, placeId: string, buying?: boolean, onArrival?: VisitArrival) => number | null;
   update: (dt: number, time: number) => void;
@@ -65,10 +78,12 @@ export type Residents = {
   /** Where everyone is, in tile space, and what they are doing (for tests and debugging). */
   snapshot: () => ResidentSnapshot[];
   residentAt: (index: number) => ResidentSnapshot | null;
+  spotlight: (id: number | null) => void;
+  ready: Promise<void>;
   dispose: () => void;
 };
 
-type Mode = 'idle' | 'walk' | 'queue' | 'watch';
+type Mode = 'idle' | 'walk' | 'queue' | 'watch' | 'sit';
 type Walker = {
   x: number;
   z: number;
@@ -82,6 +97,8 @@ type Walker = {
   /** Where they are heading: a place id, or null when just strolling. */
   goal: string | null;
   moving: boolean;
+  stepPhase: number;
+  stride: number;
   /** Distance walked out from the door along the queue, in tiles. */
   linePosition: number;
   /** Small sideways offset so people on the same street do not walk in a single file. */
@@ -90,12 +107,8 @@ type Walker = {
 
 type Spot = { door: [number, number]; dir: [number, number]; line: [number, number][]; ring: [number, number][]; queue: number[]; serve: number; staff?: number };
 
-const MAX = 40;
 const QUEUE_GAP = 0.36;
 const SERVE_SECONDS = 2.4;
-/** A small, calm set of coat colors taken from the island's own palette. */
-const COATS = ['#e2806c', '#7fb8ad', '#e9b96a', '#8f9fca', '#f3e6cf', '#9cc38f', '#d99aa9'];
-const SKIN = ['#f6dcc4', '#eec9a6', '#d9a983', '#b98562', '#f9e6d3'];
 const DIRS: [number, number][] = [
   [1, 0],
   [-1, 0],
@@ -103,77 +116,32 @@ const DIRS: [number, number][] = [
   [0, -1],
 ];
 
-export const createResidents = (field: TerrainField, seed: number): Residents => {
+export const createResidents = (field: TerrainField, seed: number, maxResidents = 40): Residents => {
   const group = new THREE.Group();
   group.name = 'residents';
   const half = field.size / 2;
 
-  // A wooden peg doll: one smooth body in a single color and a round head. No limbs, no face —
-  // at this size anything more reads as clutter. Character comes from color and from how they move.
-  const bodyGeo = (() => {
-    const profile: THREE.Vector2[] = [];
-    // Rounded base, widest low down, narrowing to the shoulders, closed at the neck.
-    const pts: [number, number][] = [
-      [0.0, 0.0],
-      [0.052, 0.004],
-      [0.07, 0.03],
-      [0.072, 0.07],
-      [0.062, 0.13],
-      [0.046, 0.185],
-      [0.03, 0.212],
-      [0.0, 0.22],
-    ];
-    for (const [r, y] of pts) profile.push(new THREE.Vector2(r, y));
-    const curve = new THREE.SplineCurve(profile);
-    const b = new GeoBuilder();
-    b.add(new THREE.LatheGeometry(curve.getPoints(18), 18), '#ffffff', undefined, { shade: [0.86, 1.04] });
-    return b.build();
-  })();
-  const headGeo = (() => {
-    const b = new GeoBuilder();
-    b.add(ball(0.06, 2), '#f6dcc4', xf(0, 0.275, 0), { shade: [0.94, 1.03] });
-    return b.build();
-  })();
-  const material = createObjectMaterial();
-  const mk = (geo: THREE.BufferGeometry, capacity: number): THREE.InstancedMesh => {
-    const m = new THREE.InstancedMesh(geo, material, capacity);
-    m.count = 0;
-    m.castShadow = true;
-    m.receiveShadow = true;
-    m.frustumCulled = false;
-    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    group.add(m);
-    return m;
-  };
-  const body = mk(bodyGeo, MAX);
-  const head = mk(headGeo, MAX);
-  // Shop staff: the same little people in a white coat and a coloured cap, standing by their door.
-  const capGeo = (() => {
-    const b = new GeoBuilder();
-    b.add(ball(0.066, 2), '#ffffff', xf(0, 0.3, 0, 0, 0, 0, 1, 0.62, 1), { shade: [0.9, 1.05] });
-    b.add(ball(0.03, 1), '#ffffff', xf(0, 0.3, 0.066, 0, 0, 0, 1.5, 0.3, 1), { shade: [0.9, 1.05] });
-    return b.build();
-  })();
   const MAX_STAFF = 48;
-  const staffBody = mk(bodyGeo, MAX_STAFF);
-  const staffHead = mk(headGeo, MAX_STAFF);
-  const staffCap = mk(capGeo, MAX_STAFF);
-  let staffAt: { x: number; z: number; yaw: number; phase: number }[] = [];
-  const CAPS = ['#e58f7e', '#7fb8c9', '#f3d38a', '#9cc58a', '#c9a7e8'];
-  const meshes = [body, head, staffBody, staffHead, staffCap];
-  const col = new THREE.Color();
-  for (let i = 0; i < MAX; i++) {
-    body.setColorAt(i, col.set(COATS[Math.floor(hash2(i, 1, seed) * COATS.length)]));
-    head.setColorAt(i, col.set(SKIN[Math.floor(hash2(i, 2, seed) * SKIN.length)]));
-  }
+  const crowd = chibiCrowd(group, maxResidents, MAX_STAFF);
+  const appearances: Look[] = [];
+  const visible = new Set<number>();
+  let spotlight: number | null = null;
+  let staffAt: { x: number; z: number; yaw: number; phase: number; look: Look }[] = [];
 
   let world: NavWorld = { size: field.size, blocked: new Uint8Array(field.size * field.size).fill(1), road: new Uint8Array(field.size * field.size) };
   let component = new Int32Array(world.blocked.length);
   let componentSize: number[] = [0];
   let places: Place[] = [];
+  let signs: Place[] = [];
   let placesById = new Map<string, Place>();
   const spots = new Map<string, Spot>();
   const walkers: Walker[] = [];
+  let night = false;
+  let clock = 0;
+  let lastMeeting = -Infinity;
+  let gathering: { plan: Meeting; deadline: number; talking: number } | undefined;
+  const activities = new Map<number, StreetActivity>();
+  const nextSign = new Map<number, number>();
   let count = 0;
   let requestedCount = 0;
   let salt = 1;
@@ -215,7 +183,7 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
           if (dx && dy && (!free(cx + dx, cy) || !free(cx, cy + dy))) continue;
           const k = ny * n + nx;
           const cost = (dx && dy ? 1.414 : 1) * (world.road[k] ? 1 : 2.1) * (world.soft?.[k] ? 5 : 1);
-          const ng = g[cur] + cost;
+          const ng = g[cur] + cost * (night && world.light && !world.light[k] ? 1.3 : 1);
           if (ng < g[k]) {
             g[k] = ng;
             from[k] = cur;
@@ -267,7 +235,7 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
     const line: [number, number][] = [door as [number, number]];
     const used = new Set([door[1] * world.size + door[0]]);
     let heading = dir;
-    while (line.length < 1 + Math.ceil(MAX * QUEUE_GAP)) {
+    while (line.length < 1 + Math.ceil(maxResidents * QUEUE_GAP)) {
       const [x, z] = line[line.length - 1];
       const step = [heading, ...DIRS].find(([dx, dz]) => {
         const nx = x + dx, nz = z + dz;
@@ -291,6 +259,8 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
 
   /** Residents on their way to buy, or standing in a line to buy. */
   const buyers = new Set<number>();
+  const resting = new Map<number, SeatRest>();
+  let lastRestSlice = -Infinity;
   const arrivals = new Map<number, VisitArrival>();
   const finishVisit = (i: number, at: { x: number; z: number } | null): void => {
     const notify = arrivals.get(i);
@@ -319,6 +289,20 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
     return true;
   };
 
+  const endGathering = (except?: number) => {
+    if (!gathering) return;
+    const { speaker, listener, siteId } = gathering.plan;
+    gathering = undefined;
+    for (const i of [speaker, listener]) {
+      activities.delete(i);
+      const w = walkers[i];
+      if (i !== except && w?.goal === siteId) {
+        w.path = []; w.goal = null; w.mode = 'idle'; w.timer = .6;
+      }
+    }
+  };
+  const meetingMember = (i: number) => gathering?.plan.speaker === i || gathering?.plan.listener === i;
+
   const randomFreeTile = (i: number): [number, number] | null => {
     for (let k = 0; k < 40; k++) {
       const x = Math.floor(rand(i) * world.size);
@@ -342,6 +326,14 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
       buyers.add(i);
       return true;
     }
+    if (place.advertises) {
+      // A sign has one reading position. Other passers-by continue their outing.
+      if (walkers.some((w, other) => other !== i && w.goal === id && (w.mode === 'watch' || w.mode === 'walk'))) return false;
+      const [x, z] = spot.door;
+      const towardX = Math.sign(place.x0 + place.w/2 - (x+.5)) * .3;
+      const towardZ = Math.sign(place.y0 + place.d/2 - (z+.5)) * .3;
+      return clear(x, z) && walkTo(i, x, z, id, toWorld(x)+towardX, toWorld(z)+towardZ);
+    }
     if (spot.ring.length === 0) return false;
     const w = walkers[i];
     const area = component[toTile(w.z) * world.size + toTile(w.x)];
@@ -351,9 +343,32 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
     return walkTo(i, rx, ry, id, toWorld(rx) + (rand(i) - 0.5) * 0.5, toWorld(ry) + (rand(i) - 0.5) * 0.5);
   };
 
+  /** A browser looks in from the street, leaving the door and the active queue to customers. */
+  const storefront = (w: Walker, id: string): [number, number] | undefined => {
+    const target = placesById.get(id), spot = spots.get(id);
+    if (!spot || target?.kind !== 'shop') return;
+    const area = component[toTile(w.z) * world.size + toTile(w.x)];
+    let best: [number, number] | undefined, bestScore = Infinity;
+    for (const tile of spot.ring) {
+      const [x,z] = tile;
+      const dx = Math.max(0, target.x0-x, x-(target.x0+target.w-1));
+      const dz = Math.max(0, target.y0-z, z-(target.y0+target.d-1));
+      if (dx+dz !== 1 || component[z*world.size+x] !== area) continue;
+      const atDoor = x === spot.door[0] && z === spot.door[1];
+      const inLine = spot.queue.length && spot.line.slice(0, 1+Math.ceil(spot.queue.length*QUEUE_GAP)).some(([lx,lz])=>lx===x && lz===z);
+      const score = Math.hypot(toWorld(x)-w.x,toWorld(z)-w.z) + (atDoor || inLine ? world.size : 0);
+      if (score < bestScore) { best = tile; bestScore = score; }
+    }
+    return best;
+  };
+
   /** What an idle resident does next: usually visit somewhere, in proportion to how busy places really are. */
   const decide = (i: number): void => {
     const w = walkers[i];
+    if (signs.length && clock >= (nextSign.get(i) ?? 0) && rand(i) < .32) {
+      const sign = signs.find(p => Math.hypot(w.x + half - p.x0 - p.w/2, w.z + half - p.y0 - p.d/2) <= 4);
+      if (sign && goToPlace(i, sign.id)) return;
+    }
     const total = places.reduce((s, p) => s + p.weight, 0);
     if (total > 0 && rand(i) < 0.6) {
       let r = rand(i) * total;
@@ -391,23 +406,29 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
   const ensure = (n: number): void => {
     while (walkers.length < n) {
       const i = walkers.length;
-      walkers.push({ x: 0, z: 0, yaw: hash2(i, 7, seed) * 6.28, speed: 0.42 + hash2(i, 3, seed) * 0.36, phase: hash2(i, 5, seed) * 6, mode: 'idle', timer: 0, path: [], goal: null, moving: false, linePosition: 0, lane: (hash2(i, 6, seed) - 0.5) * 0.3 });
+      appearances[i] ??= chibiLook(seed, i);
+      const phase = hash2(i, 5, seed) * 6;
+      walkers.push({ x: 0, z: 0, yaw: hash2(i, 7, seed) * 6.28, speed: 0.42 + hash2(i, 3, seed) * 0.36, phase, mode: 'idle', timer: 0, path: [], goal: null, moving: false, stepPhase: phase, stride: 0, linePosition: 0, lane: (hash2(i, 6, seed) - 0.5) * 0.3 });
       place(i);
     }
   };
 
   const syncCount = (): void => {
     count = componentSize.length > 1 ? requestedCount : 0;
+    if (gathering && (gathering.plan.speaker >= count || gathering.plan.listener >= count)) endGathering();
     if (walkers.length > count) {
       for (let i = count; i < walkers.length; i++) {
         finishVisit(i, null);
         leave(i);
         buyers.delete(i);
+        resting.delete(i);
+        activities.delete(i);
+        nextSign.delete(i);
       }
       walkers.length = count;
     }
     ensure(count);
-    body.count = head.count = count;
+    if (!count) crowd.reset();
   };
 
   const face = (w: Walker, tx: number, tz: number, dt: number): void => {
@@ -426,25 +447,35 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
     w.x += (dx / dist) * step;
     w.z += (dz / dist) * step;
     w.moving = true;
+    // One complete toy stride per .46 world units, including short moves in a queue.
+    w.stepPhase = (w.stepPhase + step * (Math.PI * 2 / .46)) % (2 * Math.PI);
     face(w, tx, tz, dt);
     return false;
   };
 
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const euler = new THREE.Euler();
-  const pos = new THREE.Vector3();
-  // Slightly larger than life so they read at island scale.
-  const one = new THREE.Vector3(1.25, 1.25, 1.25);
-  const tileSnapshot = (w: Walker): ResidentSnapshot => ({ x: w.x + half, z: w.z + half, mode: w.mode, goal: w.goal });
+  const seatLift = (w: Walker, id: number) => {
+    const seat = w.mode === 'sit' && w.goal && placesById.get(w.goal)?.seat;
+    if (!seat) return 0;
+    // Objects rest on the terrain under their centre. The model's seated hips start .112 above its origin.
+    return field.heightAt(seat.baseX-half, seat.baseZ-half) - .015 + seat.height -
+      .112 * appearances[id].scale - Math.max(0,field.heightAt(w.x,w.z));
+  };
+  const tileSnapshot = (w: Walker, id: number): ResidentSnapshot => ({ x: w.x + half, z: w.z + half, yaw: w.yaw, mode: w.mode, goal: w.goal, visible: visible.has(id),
+    activity: activities.get(id),
+    ...(w.mode === 'sit' ? { lift: seatLift(w,id), likedShop: resting.get(id)?.shopId } : {}) });
 
   return {
     group,
+    ready: crowd.ready,
+    spotlight: id => { spotlight = id; },
     setCount: (n) => {
-      requestedCount = Math.min(MAX, Math.max(0, Math.floor(n)));
+      requestedCount = Math.min(MAX_POPULATION, Math.max(0, Math.floor(n)));
       syncCount();
     },
+    setNight: value => { night = value; },
     setWorld: (next) => {
+      endGathering();
+      activities.clear();
       world = next;
       // Four-way connectivity also covers legal diagonal steps, which cannot cut corners.
       component = new Int32Array(world.blocked.length);
@@ -497,8 +528,28 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
     setPlaces: (next) => {
       const previous = placesById;
       places = next;
+      signs = places.filter(p => p.advertises);
       placesById = new Map(next.map((p) => [p.id, p]));
+      if (gathering) {
+        const { siteId, shopId } = gathering.plan;
+        if (!placesById.has(siteId) || (shopId && placesById.get(shopId)?.kind !== 'shop')) endGathering();
+      }
       walkers.forEach((w, i) => {
+        const activity = activities.get(i);
+        if (activity?.shopId && (placesById.get(activity.shopId)?.kind !== 'shop' ||
+            (activity.kind === 'reading' && placesById.get(w.goal ?? '')?.advertises !== activity.shopId))) {
+          activities.delete(i);
+        }
+        const rest = resting.get(i);
+        if (rest) {
+          const seat = placesById.get(rest.seatId)?.seat;
+          if (!seat || seat.baseX !== rest.x || seat.baseZ !== rest.z) {
+            resting.delete(i);
+            if (w.goal === rest.seatId) { w.goal = null; w.mode = 'idle'; w.path = []; w.timer = 0; }
+          } else if (w.mode === 'sit' && w.goal === rest.seatId) {
+            w.x = seat.x-half; w.z = seat.z-half; w.yaw = seat.yaw;
+          }
+        }
         if (!w.goal) return;
         const target = placesById.get(w.goal);
         if (target && (target.kind === 'shop' || !buyers.has(i))) return;
@@ -531,30 +582,53 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
         const [dx, dz] = sp.dir;
         for (let k = 0; k < sp.staff && made < MAX_STAFF; k++, made++) {
           const side = (k % 2 === 0 ? 1 : -1) * (0.36 + Math.floor(k / 2) * 0.3);
-          staffAt.push({ x: toWorld(sp.door[0]) - dx * 0.34 + -dz * side, z: toWorld(sp.door[1]) - dz * 0.34 + dx * side, yaw: Math.atan2(dx, dz), phase: made * 1.7 });
-          const c = made;
-          staffBody.setColorAt(c, col.set('#fbf7ee'));
-          staffHead.setColorAt(c, col.set(SKIN[(c * 3 + p.id.length) % SKIN.length]));
-          staffCap.setColorAt(c, col.set(CAPS[(p.id.length + p.x0 + p.y0) % CAPS.length]));
+          staffAt.push({ x: toWorld(sp.door[0]) - dx * 0.34 + -dz * side, z: toWorld(sp.door[1]) - dz * 0.34 + dx * side,
+            yaw: Math.atan2(dx, dz), phase: made * 1.7, look: { ...chibiLook(seed ^ hashString(p.id), k, true), shop: p.id } });
         }
       }
-      for (const mesh of [staffBody, staffHead, staffCap]) {
-        mesh.count = staffAt.length;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    },
+    setRests: (rests) => {
+      const reserved = new Set(Array.from(resting.values(), r => r.seatId));
+      for (const rest of rests) {
+        const seat = placesById.get(rest.seatId)?.seat;
+        if (rest.slice <= lastRestSlice || !seat || seat.baseX !== rest.x || seat.baseZ !== rest.z ||
+            !walkers[rest.resident] || resting.has(rest.resident) || reserved.has(rest.seatId)) continue;
+        if (meetingMember(rest.resident)) endGathering();
+        activities.delete(rest.resident);
+        resting.set(rest.resident, rest);
+        reserved.add(rest.seatId);
       }
+      for (const rest of rests) lastRestSlice = Math.max(lastRestSlice, rest.slice);
+    },
+    setMeeting: plan => {
+      if (gathering || plan.slice <= lastMeeting || plan.speaker === plan.listener ||
+          !placesById.has(plan.siteId) || !clear(plan.x, plan.z) ||
+          (plan.shopId && placesById.get(plan.shopId)?.kind !== 'shop')) return;
+      const pair = [plan.speaker, plan.listener];
+      if (pair.some(i => !walkers[i] || resting.has(i) || arrivals.has(i) || buyers.has(i))) return;
+      const paths = pair.map(i => findPath(toTile(walkers[i].x), toTile(walkers[i].z), plan.x, plan.z));
+      if (!paths[0] || !paths[1]) return;
+      pair.forEach((id, side) => {
+        activities.delete(id);
+        const w = walkers[id];
+        w.path = [...paths[side]!, toWorld(plan.x) + (side ? .29 : -.29), toWorld(plan.z)];
+        w.goal = plan.siteId;
+        w.mode = 'walk';
+      });
+      lastMeeting = plan.slice;
+      gathering = { plan, deadline: clock + 90, talking: 0 };
     },
     sendTo: (resident, placeId, buying = false, onArrival) => {
       const target = placesById.get(placeId);
       if (!target || (buying && target.kind !== 'shop')) return null;
-      // On low detail, many simulated residents share a few visible actors. Keep every
-      // active visit, then try the remaining actors in case the first cannot get there.
-      for (let offset = 0; offset < count; offset++) {
-        const actor = (resident + offset) % count;
-        if (buyers.has(actor) || arrivals.has(actor) || !goToPlace(actor, placeId, buying)) continue;
-        if (onArrival) arrivals.set(actor, onArrival);
-        return actor;
-      }
-      return null;
+      if (!Number.isInteger(resident) || resident < 0 || resident >= count || buyers.has(resident) || arrivals.has(resident)) return null;
+      const wasSeated = walkers[resident].mode === 'sit';
+      if (!goToPlace(resident, placeId, buying)) return null;
+      if (meetingMember(resident)) endGathering(resident);
+      activities.delete(resident);
+      if (wasSeated) resting.delete(resident);
+      if (onArrival) arrivals.set(resident, onArrival);
+      return resident;
     },
     queueLength: (placeId) => spots.get(placeId)?.queue.length ?? 0,
     serving: (placeId, resident) => {
@@ -562,8 +636,35 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
       return spot?.queue[0] === resident && spot.serve > 0;
     },
     snapshot: () => walkers.slice(0, count).map(tileSnapshot),
-    residentAt: (index) => index < count && walkers[index] ? tileSnapshot(walkers[index]) : null,
+    residentAt: (index) => index < count && walkers[index] ? tileSnapshot(walkers[index], index) : null,
     update: (dt, time) => {
+      clock += dt;
+      if (gathering) {
+        const { speaker, listener, shopId } = gathering.plan;
+        const a = walkers[speaker], b = walkers[listener];
+        if (clock >= gathering.deadline || gathering.talking >= 6) endGathering();
+        else if (a.mode === 'watch' && b.mode === 'watch' && Math.hypot(a.x-b.x, a.z-b.z) < 1) {
+          if (!gathering.talking) {
+            activities.set(speaker, { kind: shopId ? 'recommending' : 'greeting', peer: listener, shopId });
+            activities.set(listener, { kind: shopId ? 'listening' : 'greeting', peer: speaker, shopId });
+          }
+          gathering.talking += dt;
+        }
+      }
+      crowd.reset();
+      // Keep an actual position for every islander. Reserve a draw slot for the person being
+      // inspected, then for live transactions. Unseen bystanders rest where they last stood.
+      visible.clear();
+      if (spotlight !== null && spotlight < count) visible.add(spotlight);
+      for (const id of buyers) if (visible.size < maxResidents) visible.add(id);
+      for (const id of arrivals.keys()) if (visible.size < maxResidents) visible.add(id);
+      if (gathering) {
+        const pair = [gathering.plan.speaker, gathering.plan.listener];
+        if (visible.size + pair.filter(id => !visible.has(id)).length <= maxResidents)
+          for (const id of pair) visible.add(id);
+      }
+      for (const id of resting.keys()) if (visible.size < maxResidents) visible.add(id);
+      for (let id = 0; id < count && visible.size < maxResidents; id++) visible.add(id);
       // Shops serve the person at the front of each line.
       for (const s of spots.values()) {
         if (s.queue.length === 0) {
@@ -593,7 +694,27 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
       for (let i = 0; i < count; i++) {
         const w = walkers[i];
         w.moving = false;
-        if (w.mode === 'idle') {
+        const rest = resting.get(i);
+        if (!visible.has(i) && !buyers.has(i) && !arrivals.has(i) && !rest && !meetingMember(i) &&
+            !activities.has(i) && !(w.goal && placesById.get(w.goal)?.advertises)) continue;
+        const seat = rest && placesById.get(rest.seatId)?.seat;
+        if (rest && seat && w.goal !== rest.seatId && !buyers.has(i) && !arrivals.has(i)) {
+          // Approach the front edge on foot before turning to sit against the backrest.
+          const ax = seat.x + Math.sin(seat.yaw)*.34, az = seat.z + Math.cos(seat.yaw)*.34;
+          const canApproach = free(Math.floor(ax),Math.floor(az)) && free(Math.floor(seat.x),Math.floor(seat.z));
+          if (canApproach && walkTo(i, Math.floor(ax),Math.floor(az),rest.seatId,ax-half,az-half)) {
+            w.path.push(seat.x-half,seat.z-half);
+          } else if (!walkTo(i,Math.floor(seat.x),Math.floor(seat.z),rest.seatId,seat.x-half,seat.z-half)) resting.delete(i);
+        }
+        if (w.mode === 'sit') {
+          w.timer -= dt;
+          if (w.timer <= 0 || !seat) {
+            resting.delete(i);
+            w.mode = 'idle';
+            w.timer = 0;
+            w.goal = null;
+          }
+        } else if (w.mode === 'idle') {
           w.timer -= dt;
           // Look around a little while standing.
           w.yaw += Math.sin(time * 0.7 + w.phase) * dt * 0.5;
@@ -602,14 +723,30 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
           if (w.path.length === 0) {
             const spot = w.goal ? spots.get(w.goal) : undefined;
             const target = w.goal ? placesById.get(w.goal) : undefined;
-            if (spot && target?.kind === 'shop' && buyers.has(i)) {
+            if (rest && seat && w.goal === rest.seatId && !arrivals.has(i) && !buyers.has(i)) {
+              w.x = seat.x-half;
+              w.z = seat.z-half;
+              w.yaw = seat.yaw;
+              w.mode = 'sit';
+              w.stride = 0;
+              w.timer = 7 + 5 * rand(i);
+            } else if (spot && target?.kind === 'shop' && buyers.has(i)) {
               spot.queue.push(i);
               w.linePosition = 0;
               w.mode = 'queue';
             } else if (spot && target) {
               w.mode = 'watch';
-              if (arrivals.has(i)) finishVisit(i, { x: w.x + half, z: w.z + half });
               w.timer = 3.5 + rand(i) * 4;
+              if (arrivals.has(i)) finishVisit(i, { x: w.x + half, z: w.z + half });
+              else if (!meetingMember(i) && target.advertises && clock >= (nextSign.get(i) ?? 0)) {
+                if (storefront(w, target.advertises)) {
+                  activities.set(i, { kind: 'reading', shopId: target.advertises });
+                  nextSign.set(i, clock + 65);
+                  w.timer = 3;
+                }
+              } else if (activities.get(i)?.kind === 'following') {
+                activities.set(i, { kind: 'browsing', shopId: target.id });
+              }
             } else {
               w.mode = 'idle';
               w.timer = 0.8 + rand(i) * 3;
@@ -644,49 +781,39 @@ export const createResidents = (field: TerrainField, seed: number): Residents =>
           }
         } else {
           const target = w.goal ? placesById.get(w.goal) : undefined;
-          if (target) face(w, target.x0 + target.w / 2 - half, target.y0 + target.d / 2 - half, dt);
-          w.timer -= dt;
+          const activity = activities.get(i);
+          if (activity && 'peer' in activity) {
+            const other = walkers[activity.peer];
+            face(w, other.x, other.z, dt);
+          } else if (target) face(w, target.x0 + target.w / 2 - half, target.y0 + target.d / 2 - half, dt);
+          if (!meetingMember(i)) w.timer -= dt;
           if (w.timer <= 0 || !target) {
-            w.mode = 'idle';
-            w.timer = 0.3;
-            w.goal = null;
+            activities.delete(i);
+            const windowTile = activity?.kind === 'reading' && target?.advertises === activity.shopId ? storefront(w,activity.shopId) : null;
+            if (windowTile && activity?.shopId && walkTo(i, ...windowTile, activity.shopId)) {
+              activities.set(i, { kind: 'following', shopId: activity.shopId });
+            } else {
+              w.mode = 'idle';
+              w.timer = 0.3;
+              w.goal = null;
+            }
           }
         }
 
-        // Waddle: rock from side to side with a small hop on each step; breathe gently when standing.
-        const stride = w.moving ? Math.sin(time * 9 + w.phase) : 0;
-        const hop = w.moving ? Math.abs(stride) * 0.02 : Math.sin(time * 2 + w.phase) * 0.003;
-        const y = Math.max(0, field.heightAt(w.x, w.z)) + hop;
-        euler.set(w.moving ? 0.06 : 0, w.yaw, stride * 0.13, 'YXZ');
-        q.setFromEuler(euler);
-        m.compose(pos.set(w.x, y, w.z), q, one);
-        body.setMatrixAt(i, m);
-        head.setMatrixAt(i, m);
+        w.stride = w.moving ? Math.min(1, w.stride + dt * 10) : Math.max(0, w.stride - dt * 8);
+        const y = Math.max(0, field.heightAt(w.x, w.z));
+        if (visible.has(i)) crowd.draw(appearances[i], w.x, y + seatLift(w,i), w.z, w.yaw, w.stride ? w.stepPhase : null, w.mode === 'sit', w.stride);
       }
-      // Staff stay at their post, shifting their weight a little.
-      staffAt.forEach((st, k) => {
-        const y = Math.max(0, field.heightAt(st.x, st.z)) + Math.sin(time * 2 + st.phase) * 0.004;
-        euler.set(0, st.yaw + Math.sin(time * 0.7 + st.phase) * 0.25, 0, 'YXZ');
-        q.setFromEuler(euler);
-        m.compose(pos.set(st.x, y, st.z), q, one);
-        staffBody.setMatrixAt(k, m);
-        staffHead.setMatrixAt(k, m);
-        staffCap.setMatrixAt(k, m);
-      });
-      for (const mesh of meshes) {
-        if (!mesh.count) continue;
-        mesh.instanceMatrix.clearUpdateRanges();
-        mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
-        mesh.instanceMatrix.needsUpdate = true;
+      for (const st of staffAt) {
+        const idle = Math.sin(time * 2 + st.phase);
+        const y = Math.max(0, field.heightAt(st.x, st.z)) + .002 * idle;
+        crowd.draw(st.look, st.x, y, st.z, st.yaw + Math.sin(time * .7 + st.phase) * .25, null);
       }
+      crowd.upload();
     },
     dispose: () => {
       for (const actor of arrivals.keys()) finishVisit(actor, null);
-      bodyGeo.dispose();
-      capGeo.dispose();
-      headGeo.dispose();
-      material.dispose();
-      for (const mesh of meshes) mesh.dispose();
+      crowd.dispose();
     },
   };
 };

@@ -386,6 +386,11 @@ export const Business = ({ objectId }: { objectId: string }) => {
                 </dl>
               </section>
             )}
+            {place?.crown?.length ? (
+              <p className="bz-crown" data-testid="biz-crown">
+                <b>{t('crown.badge')}</b> {t(place.crown.length > 1 ? 'crown.biz.both' : `crown.biz.${place.crown[0]}`)}
+              </p>
+            ) : null}
             {r.location && r.approved.length > 0 && (
               <section className="bz-place" data-testid="biz-location" aria-label={t('place.priceTitle')}>
                 <h3>

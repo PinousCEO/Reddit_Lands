@@ -43,6 +43,7 @@ const ERRORS: Record<string, MessageKey> = {
   insufficient_gold: 'market.error.gold',
   forbidden: 'market.error.forbidden',
   not_found: 'market.error.gone',
+  conflict: 'market.priceChanged',
   generation_failed: 'market.error.generation',
   unauthorized: 'edit.error.login',
 };
@@ -98,7 +99,7 @@ const Browse = () => {
                   <h3 title={l.asset.name}>{l.asset.name}</h3>
                   <p className="mk-card__by" title={`u/${l.sellerName}`}>u/{l.sellerName}</p>
                   <p className="mk-card__facts">
-                    {l.asset.footprint[0]}×{l.asset.footprint[1]} · {tr('market.buildCost', { n: l.asset.cost })} · {t('market.sold', { n: l.sales })}
+                    <span>{l.asset.footprint[0]}×{l.asset.footprint[1]}</span> · <span>{tr('market.buildCost', { n: l.asset.cost })}</span> · <span>{t('market.sold', { n: l.sales })}</span>
                   </p>
                 </div>
                 <div className="market-card__foot">
@@ -108,7 +109,7 @@ const Browse = () => {
                       <span>{t(mine ? 'market.yours' : 'market.owned')}</span>
                     </div>
                   ) : (
-                    <button className="mk-buy" disabled={busy || coins < l.price} onClick={() => void useGame.getState().buyListing(l.id)}
+                    <button className="mk-buy" disabled={busy || coins < l.price} onClick={() => void useGame.getState().buyListing(l.id, l.price)}
                       aria-label={t('market.buyDesign', { name: l.asset.name, n: l.price })} data-testid={`buy-${l.asset.id}`}>
                       {t('market.buyLabel')} <span className="shelf-price"><i className="coin" aria-hidden />{num(l.price)}</span>
                     </button>
@@ -237,7 +238,7 @@ function ManageDesign({ asset, onClose }: { asset: AssetDef; onClose: () => void
               {history.total > history.recorded && <p>{t('market.legacySales', { n: history.total - history.recorded })}</p>}
               {history.recent.length > 0 && <p>{t('market.latestSales')}</p>}
               <ol>{history.recent.map((sale, i) => <li key={history.recorded - i}>
-                <time dateTime={new Date(sale.at).toISOString()}>{new Date(sale.at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}</time>
+                <time dateTime={new Date(sale.at).toISOString()}>{new Date(sale.at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</time>
                 <span>{t('market.receipt', { price: sale.price, fee: sale.fee, received: sale.received })}</span>
               </li>)}</ol>
             </>}
@@ -252,6 +253,7 @@ function MineCard({ asset: a, index }: { asset: AssetDef; index: number }) {
   const viewer = useGame((s) => s.viewer);
   const listing = useGame((s) => s.listings.find((l) => l.asset.id === a.id));
   const [managing, setManaging] = useState(false);
+  const copies = useGame(s => s.island?.objects.filter(o => o.assetId === a.id).length ?? 0);
   const made = a.creatorId === viewer?.userId;
   const manageable = made || canFitLegacyDesign(a, viewer?.userId) || canRemakeOrnament(a, viewer?.userId);
   return (
@@ -265,6 +267,9 @@ function MineCard({ asset: a, index }: { asset: AssetDef; index: number }) {
         <p className="mk-card__facts">
           {a.footprint[0]}×{a.footprint[1]} · {listing ? <span className="shelf-price"><i className="coin coin--text" aria-hidden />{num(listing.price)}</span> : made ? t('studio.freeToPlace') : tr('market.buildCost', { n: a.cost })}
         </p>
+        {/* How many stand on this island: a tap closes the market and lights every copy up. */}
+        {copies > 0 && <button type="button" className="mk-onisland" data-testid={`onisland-${a.id}`}
+          onClick={() => useGame.getState().showSpotlight({ kind: 'design', assetId: a.id })}>{t('spot.design.show', { n: copies })}</button>}
       </div>
       <div className="market-card__foot">
         <div className="shelf-actions">
@@ -327,7 +332,7 @@ const Create = () => {
           </span>
         ))}
       </div>
-      <button className="studio__go intro__go" disabled={working} onClick={() => useGame.getState().startLot()} data-testid="choose-lot">
+      <button className="studio__go intro__go" disabled={working} onClick={() => useGame.getState().openWorkshop()} data-testid="choose-lot">
         {t('studio.intro.go')}
       </button>
       {last && (

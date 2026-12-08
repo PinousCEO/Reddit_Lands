@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FACILITIES } from '../shared/validation/business';
+import { MEMORY_LENGTH, regularsFor, residentName } from '../shared/economy/residentProfile';
 import type { EconomyResponse, InitResponse } from '../shared/api/contracts';
 import { MAX_POPULATION, NEW_FOR_SLICES, SLICES_PER_DAY, SLICE_MS, advance, neighborhoodOf, netOf, newEcoState, novelty, populationFor, residentTraits, simulateSlice, type SimBusiness } from '../shared/economy/sim';
 import { createMemoryKv } from './adapters/memoryKv';
@@ -32,9 +33,38 @@ const biz = (id: string, over: Partial<SimBusiness> = {}): SimBusiness => ({
   offers: [offer()],
   ...over,
 });
+it('charges the same two hours of wages on either side of midnight', () => {
+  const day = SLICES_PER_DAY;
+  const shift = day / 12;
+  const staffed = biz('shop',{operatorId:'t2_staff',staff:1,dailyUpkeep:150});
+  const wages = (start:number) => {
+    const state = advance(newEcoState(start),7,[staffed],start+shift).state;
+    return (state.yesterday?.shop?.upkeep ?? 0) + (state.today.shop?.upkeep ?? 0);
+  };
+  expect(wages(day/2)).toBe(12);
+  expect(wages(day-shift/2)).toBe(12);
+});
+
 const runDay = (businesses: SimBusiness[], seed = 7) => advance(newEcoState(0), seed, businesses, SLICES_PER_DAY - 1);
 
 describe('economy simulation', () => {
+  it('keeps the same regulars identifiable when a neighboring shop opens', () => {
+    const seed = 7;
+    const names = Array.from({ length: MAX_POPULATION }, (_, id) => residentName(seed, id));
+    expect(new Set(names).size).toBe(MAX_POPULATION);
+    const original = biz('original', { offers: [offer({ dailyLimit: 5000 })] });
+    const first = advance(newEcoState(0), seed, [original], 1400).state;
+    const before = regularsFor(first.patronage!, original.objectId);
+    expect(before.length).toBeGreaterThan(0);
+    const neighbor = biz('neighbor', { x: original.x + 3, openedSlice: 1400, offers: original.offers });
+    const next = advance(first, seed, [original, neighbor], 1900).state;
+    const after = regularsFor(next.patronage!, original.objectId);
+    expect(after.some(r => r.lastShop === neighbor.objectId && before.some(b => b.id === r.id))).toBe(true);
+    expect(after.some(r => r.lastShop === original.objectId)).toBe(true);
+    expect(Object.values(next.patronage!).every(visits => visits.length <= MEMORY_LENGTH)).toBe(true);
+    expect(regularsFor(first.patronage!, original.objectId)).toEqual(before);
+  });
+
   it('is deterministic and never settles the same slice twice', () => {
     const a = runDay([biz('cafe')]);
     const b = runDay([biz('cafe')]);

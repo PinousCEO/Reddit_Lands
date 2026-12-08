@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLUEPRINT_LIMITS, DEFAULT_PALETTE, measureBlueprint, pastelize, sanitizeBlueprint } from './blueprint';
+import { BLUEPRINT_LIMITS, DEFAULT_PALETTE, measureBlueprint, raiseBlueprint, pastelize, sanitizeBlueprint } from './blueprint';
 import { BUILTIN_ASSETS } from './catalog';
 import { mockBlueprintFromText } from './blueprintPrompt';
 
@@ -95,6 +95,18 @@ describe('measureBlueprint', () => {
     expect(big.volume).toBeGreaterThan(small.volume);
     expect(small.doorCount).toBe(1);
     expect(big.windowCount).toBe(12);
+  });
+
+  it('uses the raised entrance deck for stilt rooms and lifts only the roof when another storey is built', () => {
+    const lodge = sanitizeBlueprint({ footprint:[3,3], volumes:[
+      { shape:'box',size:[2,1],elevation:.6,height:1,door:{side:'s'} },
+      { shape:'box',size:[.4,.4],elevation:1.8,height:.4 },
+    ] });
+    expect(measureBlueprint(lodge).floorArea).toBe(2);
+    const raised = raiseBlueprint(lodge,2);
+    expect(raised.volumes[0].elevation).toBe(.6);
+    expect(raised.volumes[1].elevation).toBeGreaterThan(1.8);
+    expect(measureBlueprint(raised).floorArea).toBe(4);
   });
 
   it('does not count stacked volumes as extra ground floor', () => {

@@ -11,6 +11,7 @@ import { addParts } from './recipeKit';
  */
 
 export type KitModel = {
+  fitScale?: number;
   body: THREE.BufferGeometry;
   /** Emissive parts (window panes, lanterns). */
   glow: THREE.BufferGeometry | null;

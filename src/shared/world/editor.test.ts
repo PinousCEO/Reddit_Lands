@@ -205,6 +205,22 @@ describe('pricing', () => {
     expect(editCost(withWell.objects, base.objects)).toBe(0);
     expect(editCost(base.objects, must(placeObject(base, { id: 't', assetId: 'builtin:tree_round', x0: 4, y0: 4, quarterTurns: 0 })).objects)).toBe(0);
   });
+
+  it('a demolished piece pays for nothing else in the same save, and moving a piece is free', () => {
+    const base = meadow();
+    const withWell = must(placeObject(base, { id: 'w', assetId: 'builtin:well', x0: 4, y0: 4, quarterTurns: 0 }));
+    // The well knocked down and a bench put up in one save: the bench costs what a bench costs.
+    const swapped = must(placeObject({ ...withWell, objects: [] }, { id: 'b', assetId: 'builtin:bench', x0: 6, y0: 6, quarterTurns: 0 }));
+    expect(editCost(withWell.objects, swapped.objects)).toBe(100);
+    // The same well under a new id is a new well.
+    expect(editCost(withWell.objects, withWell.objects.map((o) => ({ ...o, id: 'w2' })))).toBe(400);
+    // A village blossom tree razed beside a new well takes nothing off the well.
+    const grove = must(placeObject(base, { id: 'v', assetId: 'builtin:tree_blossom', x0: 8, y0: 8, quarterTurns: 0 }));
+    const cleared = must(placeObject({ ...grove, objects: [] }, { id: 'w', assetId: 'builtin:well', x0: 4, y0: 4, quarterTurns: 0 }));
+    expect(editCost(grove.objects, cleared.objects)).toBe(400);
+    // Moved, turned or rescaled: nothing new, nothing owed.
+    expect(editCost(withWell.objects, withWell.objects.map((o) => ({ ...o, x: o.x + 1, rot: Math.PI / 2 })))).toBe(0);
+  });
 });
 
 describe('validateEdit (server-side)', () => {

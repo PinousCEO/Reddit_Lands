@@ -147,7 +147,7 @@ export function VisitorNote({ target, place, owner, onSigned }: {
 /** Every writer keeps one colour, so a page of notes can be read by who wrote what. */
 const WRITERS = ['#d9634f', '#2f8f7f', '#4f6fc4', '#a8559a', '#bf8414', '#4f9440'];
 const colorOf = (name: string): string => WRITERS[[...name].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) % 997, 7) % WRITERS.length];
-const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const date = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 function Messages({ records, viewerId }: { records: MailMessageDTO[]; viewerId: string | null }) {
   return <ol className="island-note-list">{records.map(m => <li key={m.id} data-own={m.senderId === viewerId} style={{ ['--who' as string]: colorOf(m.senderName) }}>
     <i className="island-note-avatar" aria-hidden>{m.senderName.slice(0, 1).toUpperCase()}</i>

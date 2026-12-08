@@ -8,7 +8,7 @@ import { getBuiltinAsset } from '../src/shared/assets/catalog';
 import { BENCHMARKS } from '../src/shared/economy/benchmarks';
 import { rectOf } from '../src/shared/world/editor';
 import { decodeGrid, encodeGrid, setTile, Terrain } from '../src/shared/world/terrain';
-import { openGame } from './helpers';
+import { finishedDesign, openGame, placeOwnedDesign } from './helpers';
 
 async function useTestApi(page: Page, api: ReturnType<typeof createApi>) {
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
@@ -20,50 +20,88 @@ async function useTestApi(page: Page, api: ReturnType<typeof createApi>) {
   });
 }
 
-test('a failed design can be retried from My designs after dismissing its lot marker and returning to the game', async ({ page }) => {
+/** A workshop order (the mat's size, the daily free design, no lot) whose model the review keeps rejecting until approved. */
+async function failedWorkshopOrder(page: Page) {
   const kv = createMemoryKv();
-  const site = { islandId: 'studio-retry', x0: 25, y0: 25, w: 2, d: 2 };
   const viewer = { userId: 't2_artist', username: 'artist' };
   const prompt = 'A small fountain with a bronze fish';
   const notes = 'Add a recognizable bronze fish above the stone basin. Give it a distinct tail and curved fins so its silhouette is clear from the side as well as from the front. Bring the water spout up to the mouth and lower the rim so it does not hide the fish.';
-  let approved = false;
-  const api = createApi({ kv, generator: { ...createMockGenerator(), isMock: false, review: async () => approved
+  const review = { approved: false };
+  const api = createApi({ kv, generator: { ...createMockGenerator(), isMock: false, review: async () => review.approved
     ? { matches: true } : { matches: false, category: 'decor', correction: notes } },
-    getContext: () => ({ ...viewer, postId: site.islandId, subredditName: 'dev' }) });
+    getContext: () => ({ ...viewer, postId: 'studio-retry', subredditName: 'dev' }) });
   const latest = async (): Promise<StudioJobDTO> => (await (await api.request('/assets/jobs')).json()).job;
   const response = await api.request('/assets/jobs', { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ requestId: 'returning-design', prompt, daily: true, site, footprint: [2, 2] }) });
+    body: JSON.stringify({ requestId: 'returning-design', prompt, daily: true, footprint: [2, 2] }) });
   expect(response.status).toBe(202);
   await expect.poll(async () => (await latest()).status).toBe('failed');
   await useTestApi(page, api);
   await page.setViewportSize({ width: 390, height: 740 });
   await openGame(page, 'quality=low');
-  await page.evaluate(site => {
-    (window as unknown as { __engine: { focusLand(rects: typeof site[]): void } }).__engine.focusLand([site]);
-  }, site);
-  const retry = page.getByRole('button', { name: 'Retry design' });
-  await expect(retry).toBeVisible();
-  const marker = page.getByTestId('studio-site-marker');
-  await expect.poll(async () => (await marker.boundingBox())?.height ?? Infinity).toBeLessThan(130);
-  await expect(retry).toBeInViewport({ ratio: 1 });
-  await page.screenshot({ path: 'e2e/shots/studio-retry-lot-phone.png' });
-  await page.getByRole('button', { name: 'Review notes' }).click();
-  await expect(page.getByTestId('studio-delivery')).toContainText(notes);
-  await page.getByTestId('market-close').click();
-  await page.getByRole('button', { name: 'Dismiss Studio notification' }).click();
-  await expect(retry).toHaveCount(0);
+  return { prompt, notes, review, latest };
+}
+
+/** Puts the failed piece away from the workshop the corner notice opens. */
+async function putAway(page: Page) {
+  await page.getByTestId('studio-chip').getByRole('button').first().click();
+  await page.getByTestId('workshop-failed').getByRole('button', { name: 'Put away' }).click();
+  await page.getByTestId('workshop-close').click();
+}
+
+test('a failed workshop design can be put away, then retried from My designs after returning to the game', async ({ page }) => {
+  const { prompt, notes, review, latest } = await failedWorkshopOrder(page);
+  // The corner notice says it was not made, and opens the workshop to say why.
+  const chip = page.getByTestId('studio-chip');
+  await expect(chip).toHaveAttribute('data-stage', 'failed');
+  await expect(chip).toContainText(prompt);
+  await expect(chip).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: 'e2e/shots/studio-retry-phone.png' });
+  await chip.getByRole('button').first().click();
+  const failed = page.getByTestId('workshop-failed');
+  await expect(failed).toContainText(notes);
+  await expect(failed.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await failed.getByRole('button', { name: 'Put away' }).click();
+  await expect(failed).toHaveCount(0);
+  await page.getByTestId('workshop-close').click();
+  await expect(chip).toHaveCount(0);
+  // Put away stays put away after a reload, but the design is not lost: My designs still offers a retry.
   await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: { getState(): { studioJob: { id: string } | null } } })
+    .__game?.getState().studioJob?.id ?? null), { timeout: 30_000 }).toBe('returning-design');
+  await expect(chip).toHaveCount(0);
   await page.getByTestId('tool-market').click();
   await page.getByTestId('market-tab-mine').click();
+  const retry = page.getByRole('button', { name: 'Retry design' });
   await expect(retry).toBeVisible();
-  approved = true;
+  review.approved = true;
   await retry.click();
   await expect(page.getByTestId('studio-delivery-inspect')).toBeVisible();
   await expect(page.getByTestId('market-tab-mine')).toHaveAttribute('aria-selected', 'true');
   const recovered = await latest();
-  expect(recovered).toMatchObject({ id: 'returning-design', site, prompt, status: 'ready', result: { charged: 0, gold: { balance: 100 } } });
+  expect(recovered).toMatchObject({ id: 'returning-design', prompt, status: 'ready', result: { charged: 0, gold: { balance: 100 } } });
+  expect(recovered.site).toBeUndefined();
+  expect(recovered.result!.asset.footprint).toEqual([2, 2]);
   expect(recovered.result!.gold.freeDesignAt).toBeGreaterThan(Date.now());
   await expect(page.getByTestId('mine-' + recovered.result!.asset.id)).toBeVisible();
+});
+
+// App bug: "Put away" adds the job id to the workshop's taken list, and a retry keeps that id, so the finished retry is never announced.
+test('a design retried after being put away is announced in the corner when it is ready, and can be placed from there', async ({ page }) => {
+  const { review, latest } = await failedWorkshopOrder(page);
+  await putAway(page);
+  await page.getByTestId('tool-market').click();
+  await page.getByTestId('market-tab-mine').click();
+  review.approved = true;
+  await page.getByRole('button', { name: 'Retry design' }).click();
+  await expect.poll(async () => (await latest()).status).toBe('ready');
+  await expect(page.getByTestId('studio-delivery-inspect')).toBeVisible();
+  await page.getByTestId('market-close').click();
+  const chip = page.getByTestId('studio-chip');
+  await expect(chip).toHaveAttribute('data-stage', 'ready');
+  await page.getByTestId('studio-chip-place').click();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  const asset = (await latest()).result!.asset;
+  await expect(page.getByTestId('asset-' + asset.id)).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a returning creator with zero Gold can recover a misclassified ornament from My designs', async ({ page }) => {
@@ -95,7 +133,7 @@ test('a returning creator with zero Gold can recover a misclassified ornament fr
   await expect(remake).toHaveCount(0);
 });
 
-test('Retry design fits a written 4×3 café on twelve owned tiles and saves there', async ({ page }) => {
+test('Retry design fits an old lot order\'s written 4×3 café on twelve owned tiles and saves there', async ({ page }) => {
   const kv = createMemoryKv();
   const owner = 't2_cafe';
   const island = createIsland('retry-size', Date.now());
@@ -126,9 +164,13 @@ test('Retry design fits a written 4×3 café on twelve owned tiles and saves the
   await page.getByTestId('tool-market').click();
   await page.getByTestId('market-tab-mine').click();
   await page.getByRole('button', { name: 'Retry design' }).click();
-  await page.getByTestId('studio-delivery-inspect').click();
-  await page.getByTestId('studio-delivery-place').click();
-  await page.getByTestId('studio-save').click();
+  await expect(page.getByTestId('studio-delivery-inspect')).toBeVisible();
+  const made = await finishedDesign(page, prompt);
+  expect(made.footprint).toEqual([4, 3]);
+  // Placed like any of the player's designs: from Objects → Owned, onto the twelve owned tiles.
+  await page.getByTestId('market-close').click();
+  await placeOwnedDesign(page, made.id, { x: plot.x0, y: plot.y0 });
+  await page.getByTestId('edit-save').click();
   await expect(page.getByTestId('saved')).toBeVisible();
   expect(generated).toEqual([[4, 3]]);
   const saved: InitResponse = await (await api.request('/init')).json();
@@ -194,7 +236,8 @@ test('a creator with zero Gold sizes an old café with no recorded dimensions, p
   expect(saved.owned).toContain(source.id);
 });
 
-test('a fitted delivery resurfaces after dismissing the oversized original and stays dismissed once accepted', async ({ page }) => {
+// A lot order saved before the workshop existed: its receipt still has a site, and My designs still delivers it.
+test('a fitted delivery of an old lot order resurfaces after dismissing the oversized original and stays dismissed once accepted', async ({ page }) => {
   const viewer = 't2_dev', post = 'fit-notice', id = 'finished-cafe';
   const storageKey = 'lands:studio-receipt:' + viewer;
   const original = 'gen:notice', fitted = original + ':4x3';

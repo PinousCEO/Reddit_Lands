@@ -95,7 +95,7 @@ it('recovers a resort once issued as a boat: it gives back unused water, opens b
   expect(place!.offers.some(o => o.mode === 'service')).toBe(true);
   // It keeps the name of its design, and what it offers is named for the resort, not for its shape.
   expect(place!.label).toBe(old.name);
-  expect(place!.offers[0].name).toBe('리조트');
+  expect(place!.offers[0].name).toBe('Resort Room');
 
   const business = ((await (await api.request('/business/' + venue.id)).json()) as BusinessResponse).business;
   expect(business.canOperate).toBe(true);
@@ -113,7 +113,7 @@ it('recovers a resort once issued as a boat: it gives back unused water, opens b
   now += 2 * SLICE_MS;
   const renamed = (await economy()).places.find(p => p.objectId === venue.id)!;
   expect(renamed.label).toBe(old.name);
-  expect(renamed.offers[0].name).toBe('리조트');
+  expect(renamed.offers[0].name).toBe('Resort Room');
   expect(renamed.staff).toBe(0);
   // A visitor cannot run it.
   viewer = 'visitor';

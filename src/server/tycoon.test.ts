@@ -333,10 +333,11 @@ describe('renovating and hiring', () => {
   it('only the operator may renovate or hire, and only once the place is open', async () => {
     const w = world();
     const init = await w.get<InitResponse>('/init');
-    const bakery = init.island.objects.find((o) => o.assetId === 'builtin:bakery');
-    if (!bakery) throw new Error('no bakery');
-    await setFixtureBuildingOwner(w.kv, init.island.id, bakery.id, 't2_alice');
-    expect((await w.post('/business/upgrade', { objectId: bakery?.id })).status).toBe(403);
+    // A catalog shop opens by itself as soon as it is somebody's, so the place that is not open is a home.
+    const home = init.island.objects.find((o) => o.assetId === 'builtin:cottage');
+    if (!home) throw new Error('no cottage');
+    await setFixtureBuildingOwner(w.kv, init.island.id, home.id, 't2_alice');
+    expect((await w.post('/business/upgrade', { objectId: home.id })).status).toBe(403);
     const id = await openCafe(w);
     w.as('mallory');
     expect((await w.post('/business/upgrade', { objectId: id })).status).toBe(403);

@@ -1,21 +1,44 @@
 # Lands
 
-**Every Reddit post is an island. Describe a building in one sentence, and it is built, opened and earning while you are away.**
+**Build a neighborhood with your subreddit. Come back tomorrow to see who made your shop a regular stop.**
 
-Lands is a daily town-building and economy game for Reddit, made with Devvit Web. A post is one shared island. Anyone who opens it can claim land, have a building made from a sentence, and run it as a shop, a museum or a resort. Simulated residents live on the island around the clock: they leave their homes, walk to the places they fancy, buy, and pay. You come back the next day to see what your places earned, what kind of day it is, and who is ahead.
+Each Lands post holds one shared 3D island. You might put a shop beside a busy square while a neighbor builds a quieter street around a landmark. The residents have names, preferences and a memory of where they have been. Tap a regular to follow them through town. Their next stop might be the place that just opened next door.
 
-- App: `lands-game` (shown to players as **Lands**)
-- Stack: Devvit Web, TypeScript, React, Three.js
-- Data: Devvit Redis only. There is no external database and no external server.
+[Reddit app listing](https://developers.reddit.com/apps/lands-game) · [Test community](https://www.reddit.com/r/lands_game_dev/) · [Island post in the test community](https://www.reddit.com/r/lands_game_dev/comments/1y7h3ai/)
 
-## How a day goes
+## Your first visit
 
-1. **Open the post.** The feed card shows the island's name, what kind of day it is, and what your places earned.
-2. **Claim land.** Your first 25 tiles on an island are free.
-3. **Describe something.** "A seaside café with a striped awning." The Studio designs it as a 3D model, checks its own work from four sides, and delivers it to the lot you marked. One small design a day is free.
-4. **It opens by itself.** What it sells is read from your description. Its prices come from its size, its surroundings and how near a landmark stands.
-5. **Residents do the rest.** They walk from their homes to the places they want, all day, whether or not you are online.
-6. **Come back tomorrow.** Collect the daily gift, read the ledger, hire staff, change prices, build the next thing.
+1. **Enter the island** from the Reddit post. Tap a walking resident to meet them. Close their profile with **×** to return to your view.
+2. **Find a spot for a shop.** Open **Build → Land**, drag across empty tiles and choose **Buy this land**. Your first 25 tiles on each island are free. A nearby landmark can draw visitors to your street.
+3. **Build with Coins.** Under **Objects**, pick a building that fits your plot, tap to place it and press **Save**. A shop opens the day it stands: the game reads what it is and starts selling. Tap it and choose **Prices** to set what things cost. Residents decide when to visit.
+4. **Finish a daily request.** Tap the progress line under the island name to open the board. Once a request is complete, collect its Coins. You can earn the building reward before your first customer arrives.
+5. **Meet your regulars.** Open a shop with repeat visitors and choose **Regulars**. A resident appears after a second visit. Tap their portrait to follow them. Next day, check yesterday’s earnings and the island’s new requests.
+
+For a design of your own, open the Studio workshop from **Build → Objects → Create new** or **Market → Create**. Pick its size on the mat (up to 12 × 12 tiles), describe it and order it. Your island and any unsaved building stay exactly as they are. The finished piece shows how many sea and land tiles it needs, and waits in **Objects → Owned** and in a corner notice until you place it. While one piece is being made you can queue up to five more; the line keeps moving even after you close the game. One design up to 3 × 3 is free per UTC day. You can also buy a license to a neighbor’s listed design with Coins.
+
+## Harbor games
+
+Four games are pinned as medallions in the lower-left corner of the island. A tag on each shows real progress: the island's fishing record, your golf level, or your best stone-skipping score. Postcards and stone skipping carry a red seal until you open them that UTC day, because their requests and targets change daily.
+
+Tap **Fishing**, then **Board boat** to fish from the stern. Drag to look around, then tap the water to place your float in front of a swimming fish. Small nibbles rock the float. Reel when it goes under. Signed-in anglers keep a catch journal across islands in the subreddit. Catch all three species to unlock a pearl float. The offshore fishing trophy carries the name of the angler who landed the island’s longest fish. The winning fish swims inside the glass trophy at a size proportional to its measured length. All four faces show the holder, species and length. A longer catch takes the title, and a tie stays with the first holder. The five-by-five monument and the boats sit outside the buildable coast. A village angler fishes aboard until players take their seats. Other island visitors can watch from the island. A separate weekly record starts each Monday UTC.
+
+Tap the floating green off the west shore, or the **Mini golf** medallion. Drag back and release, or tap to aim, adjust power and press Putt. The same deck changes after each clear: tees, cups, bridges and flower beds vary by level. Sink a putt to earn 25–100 personal points. At 100, 300 and 600 points, earn a new ball finish and 75, 150 and 300 Coins respectively. Every 500 points after 600 awards 75 Coins. Signed-in players resume their next level across this community’s islands.
+
+Tap the camera-topped postcard rack near the village square, or the **Postcards** medallion, to photograph the live island. On islands without a public street lamp, the rack stands on the first tee’s terrace. Frame both daily subjects for a stamp. Signed-in players keep their latest six prints per island and can hang one outside each of their shops for visitors to see.
+
+The golfer who has cleared the most levels while playing on an island holds that island’s golf crown.
+
+Tap **Skip stones** to play three throws. Tap the water to aim, hold to choose the distance, and release to throw. Landing the first bounce inside the ring earns 12 points, a near miss earns 6, and each skip adds 1. The three targets change daily. Your best score stays on this device.
+
+## Island champions
+
+The angler who landed the island’s biggest fish and its best golfer are the island’s champions. Tap the trophy: the trophy outlines in gold, the champion’s buildings glow, a line of light runs from the trophy to each of them, and the rest of the island dims. A champion’s shops draw more residents for as long as the crown is theirs. In the simulation tests a crowned café sells about half as much again as the same café next door. Residents talk about it, and the shop’s roof tag carries a small trophy.
+
+The same spotlight answers other questions about the island:
+
+- **Who earned the most today?** Tap a row of the ranking in the **Ledger**. The places of the top three glow gold, silver and bronze.
+- **What else does this player have?** Tap the owner’s name on a building card.
+- **Who built my design?** Tap **On this island** on a design in **Market → My designs**, or on a building card. Every copy on the island lights up.
 
 ## Why it is a daily game
 
@@ -25,63 +48,66 @@ Lands is a daily town-building and economy game for Reddit, made with Devvit Web
 - **Shop grades.** Every guest served fills a shop's gauge, shown under its name with its stars. Only a full gauge lets the owner pay to move up a grade; each star draws more guests and holds more tips.
 - **Tip jars.** Guests leave tips at every open shop. A coin floats over the roof; tap it to collect. A full jar takes no more, so there is something to do on the island every time you come back.
 - **Three requests a day.** Every island day the residents ask each owner for three things: build something, and two targets for the day's trade (visitors, sales, profit, a busiest place, variety). They are the same three for everybody on the island, set a little above each owner's own yesterday, and paid in Coins when met, with a bonus for all three.
-- **The island grows up.** Hamlet, Village, Town, Port, City, Capital: as the head count passes each mark the whole island levels up, requests pay more, and everybody who ran a place there when it happened collects a founders' grant.
+- **The island grows up.** As the population rises, the island grows from a hamlet to a capital. Daily requests pay more, and eligible contributors to shops, housing and the working waterfront can collect a founders’ grant.
 - **A daily gift** that grows with consecutive days, and **one free Studio design** per player per UTC day.
 - **A leaderboard that resets every day**: owners ranked by what their places cleared today, with medals on the roofs of the top three.
-- **The island bulletin.** Once an island day the app rewrites one pinned comment on the post: the kind of day, the head count, the top owners and the best places, so the thread itself tells the story.
+- **The island bulletin.** A scheduled update summarizes the island day, population and leading places in one Reddit comment. The app tries to pin it and reuse it. Moderators can refresh an island’s bulletin from the post menu.
 
 ## Made for Reddit
 
-- **One post, one island.** A moderator names a new island from the subreddit menu, and that name is the post's title.
-- **Everybody builds on the same ground.** Land is owned plot by plot, and what a neighbour builds changes your trade: a landmark or a row of homes next door raises your prices and your footfall.
+- **One post, one island.** After installation, a moderator chooses **Discover a new island** in the subreddit menu. Everyone who opens that game post visits the same land and buildings. Another post in the same subreddit has its own map. Your Coins, Studio Gold and design licenses travel with you between those posts. Each subreddit installation has its own economy.
+- **Neighbors shape your trade.** A landmark can draw residents to nearby shops. A fishery can ship through another player's harbor, and the harbor owner earns a share when the fish sell.
 - **Players trade with each other**: designs in the market (the creator earns on every copy), plots of land, and whole buildings.
 - **Guestbooks and mail.** Sign the guestbook of any plot or shop, or write to its owner privately.
 - **Realtime.** Changes made by other players arrive as they happen.
 
-## What the AI does, and what it does not
+## How the Studio designs a building
 
-The model proposes; fixed rules decide.
+The design model interprets a brief. The island simulation decides what happens after construction.
 
 - It turns a description into a small JSON design (volumes, roofs, details) that the game's own building kit renders. No images or meshes are downloaded.
 - It looks at four renders of the finished model and sends it back for one revision if it does not match the description.
 - It judges what a thing is used as (a ship-shaped resort is a resort) and reads what a business offers.
-- It never sets a number. Prices, capacity, upkeep, visitors and income come from deterministic rules in `src/shared`, covered by unit tests. Paying never changes those numbers.
+- The simulation in `src/shared` calculates trade, upkeep, visits and income. Named residents choose places through simulation rules and visit history. Following a resident works without a model call.
 - Without an API key the game runs on a keyword stand-in, and says so on screen.
 
 ## Storage
 
-All state lives in **Devvit Redis**, scoped to the subreddit where the app is installed: islands, land, businesses, wallets, designs, the market, guestbooks, mail and Studio jobs. Writes that move Coins or ownership go through compare-and-set transactions and per-island locks. The standalone development server uses the same code with an in-memory store.
+The Reddit version keeps shared islands, land, businesses, wallets, designs, listings, guestbooks, mail and Studio jobs in **Devvit Redis** for the subreddit where Lands is installed. Transactions protect transfers of Coins and ownership. The browser remembers local presentation preferences and when it last showed the daily recap. The standalone server uses an in-memory store.
 
 ## Payments
 
-Studio designs cost **Gold**, a game currency separate from Coins. Players get some to start and one free design a day. Gold packs are sold for Reddit Gold through Devvit payments (`studio_gold_50`, `studio_gold_150`, `studio_gold_500`). Gold only pays for creating designs. It cannot be converted to Coins, traded, or cashed out, and nothing in the simulation depends on whether a design was paid for.
+You can build a shop, meet its customers and collect earnings with Coins. Studio Gold pays for custom designs beyond the daily free allowance. The app defines three optional Reddit Gold packs (`studio_gold_50`, `studio_gold_150`, `studio_gold_500`). Their availability depends on the Reddit installation and product approval. The standalone game uses a test balance.
 
 ## Moderation
 
-- Any player can report a design. A reported design is covered up for that player at once, and for everyone once it is hidden.
-- Text typed by players is treated as data: it is length-limited, stripped of control characters, and never used as instructions.
+- A signed-in player can report another player’s design. The design is covered for the reporter immediately. When enough distinct players report it, other viewers see a cover too.
+- Player briefs and business descriptions are passed to the interpreter as user input. The server validates the structured design or business data before the game uses it.
 - Island names and bulletins are plain text. The bulletin escapes Markdown in names and never writes `u/` mentions.
 - Moderator menu items: **Discover a new island**, **Rename this island**, **Update island bulletin**, **Run game checks**.
 
 ## Fetch Domains
 
-- `api.openai.com` — OpenAI Chat Completions with structured output. Used server-side for four things: turning a player's text into a building or object design (a small JSON blueprint rendered by the game's own kit), judging what kind of thing that text describes (a shop, a home, a landmark, a decoration), reviewing renders of the design against the text, and reading a player's description of their business into a list of offers. On an upgrade the app also asks the models endpoint once whether the configured model is reachable. No Reddit user data is sent: only the text the player typed for that request and renders of the model made from it.
+- `api.openai.com` receives design briefs, business descriptions and renders used for design review. The server also checks model availability on upgrade. The player’s typed text is part of the request to OpenAI. The standalone game can run with its built-in test interpreter.
 
 ## Run it
 
+With Node 24 or later installed, run the following from the project root.
+
 ```bash
-npm install
-npm run dev          # http://127.0.0.1:5173/game.html (no Reddit account needed)
-npm test             # unit and integration tests (Vitest)
-npm run test:e2e     # browser tests (Playwright, Chrome)
-npm run typecheck
-npm run dev:reddit   # playtest on Reddit (requires `npm run login`)
-npx devvit upload && npx devvit install <subreddit>
+npm ci
+npm run dev
 ```
 
-Requires Node 24+. The feed card is `/splash.html`. Useful queries in the standalone game: `?quality=low|medium|high`, `?post=<id>` for another island, `?user=<name>` for another player.
+Open [the local game](http://127.0.0.1:5173/game.html) or [its feed card](http://127.0.0.1:5173/splash.html). For repeatable local tests with the built-in interpreter, set `ISLANDS_MOCK=1` before starting the server. The standalone server accepts `?post=<id>` and `?user=<name>` for testing shared islands.
 
-To use the real model on Reddit, set the key once: `npx devvit settings set openaiApiKey`.
+To explore a populated local world, run `npm run dev:harbor` and open the [example island directory](http://127.0.0.1:5188/dev/community). Each of its four posts has a different starting scene. Local changes last for the life of the server process.
+
+- [Locals Harbor](http://127.0.0.1:5188/game.html?post=locals-harbor) has shops with established regulars. Open **Regulars**, tap a portrait and follow the resident through the square.
+- Marigold Harbor has a design market with simulated neighbors. The default player owns the observatory and an empty lot across the street.
+- [Twinwater Bay](http://127.0.0.1:5188/game.html?post=twinwater-bay) has passenger ferries, fish shipments, a waterfront lodge and property for sale. Tidewater Inlet is the other waterfront example.
+
+For an authorized Reddit playtest, sign in with `npm run login`, then run `npm run dev:reddit`. To install a built version on a test community you moderate, run `npx devvit upload` followed by `npx devvit install <subreddit>`. Configure live design generation with `npx devvit settings set openaiApiKey`. Create the game post from the subreddit menu.
 
 ## How it is built
 
@@ -91,13 +117,13 @@ To use the real model on Reddit, set the key once: `npx devvit settings set open
 | Server | `src/server` | Hono API on Devvit. Identity comes only from the platform context. Every request is re-validated. |
 | Client | `src/client` | React HUD and a Three.js diorama renderer: blended terrain, water, wind, instanced buildings from blueprints. |
 
-The renderer builds every model from code. The client makes no external requests.
+Three.js renders the island, including buildings assembled from blueprints and seven resident models bundled with the game. The background music is “Cozy Game Loop”, bundled as a looping MP3; effects and the sea are synthesized in the browser. Calls to the design service run on the server.
 
 ## Testing
 
-- 400 unit and integration tests, including a balance suite that simulates full days of trade.
-- 95 browser tests that play the game in Chrome at phone, square and desktop sizes.
-- On every upgrade the app runs a storage check and a two-player play check against the real Devvit Redis and logs the result. A moderator can run them from the menu too.
+Run `npm run typecheck`, `npm test` and `npm run build` to check the TypeScript, simulation and Reddit bundle. For local browser checks, install Chrome and run `npm run test:e2e`.
+
+On an installation upgrade, the server logs its storage and two-player play checks against Devvit Redis. A moderator can run these again from **Run game checks**. Dated results and the scope of testing are in the [test report](TEST_REPORT.md).
 
 ## More
 

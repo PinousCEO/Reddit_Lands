@@ -21,7 +21,8 @@ export type PropKind =
   | 'boat'
   | 'fountain'
   | 'signpost'
-  | 'crates';
+  | 'crates'
+  | 'photo_frame';
 
 export type AssetDef = {
   id: string;
@@ -44,6 +45,7 @@ export type AssetDef = {
   walkable: boolean;
   /** May sit on sea tiles (piers, boats). */
   onWater?: boolean;
+  coastalUse?: 'fishery' | 'lodging' | 'sculpture';
   blueprint?: Blueprint;
   prop?: PropKind;
   /** Free-form player-made shape (see recipe.ts). */
@@ -266,6 +268,8 @@ const PROPS: AssetDef[] = [
   prop('fountain', 'Fountain', 'landmark', [2, 2], 3500, false, [0.9, 1.3]),
   prop('signpost', 'Signpost', 'decor', [1, 1], 60, true),
   prop('crates', 'Crates & Barrels', 'decor', [1, 1], 80, false),
+  // Shows one of its owner's postcards (see world/postcards.ts and the server's harbor routes).
+  prop('photo_frame', 'Photo Frame', 'decor', [1, 1], 150, false, [0.8, 1.3]),
 ];
 
 export const BUILTIN_ASSETS: readonly AssetDef[] = [...BUILDINGS, ...PROPS];

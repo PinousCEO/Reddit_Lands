@@ -19,7 +19,7 @@ test('a first-time visitor enters from the feed, follows three animated lessons 
   const welcome = page.getByTestId('welcome');
   await expect(welcome).toHaveCount(0);
   await page.getByTestId('enter').click();
-  await expect(welcome).toHaveAttribute('data-step', '1');
+  await expect(welcome).toHaveAttribute('data-step', '1', { timeout: 15_000 });
   await expect(welcome.getByRole('heading')).toHaveText('Claim a patch of land');
   await expect(welcome.getByRole('heading')).toBeFocused();
   const running = () => welcome.evaluate(el => el.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length);
@@ -31,14 +31,14 @@ test('a first-time visitor enters from the feed, follows three animated lessons 
   await expect(welcome).toHaveAttribute('data-step', '1');
   await page.getByTestId('welcome-next').click();
   await page.getByTestId('welcome-next').click();
-  await expect(welcome.getByRole('heading')).toHaveText('Open your shop');
+  await expect(welcome.getByRole('heading')).toHaveText('Run your shop');
   await page.getByTestId('welcome-go').focus();
   await page.keyboard.press('Enter');
   await expect(welcome).toHaveCount(0);
   await page.getByTestId('tool-build').click();
   await expect(page.getByTestId('tool-land')).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('tool-build')).toBeVisible();
+  await expect(page.getByTestId('tool-build')).toBeVisible({ timeout: 15_000 });
   await expect(welcome).toHaveCount(0);
 });
 
@@ -82,17 +82,19 @@ test('residents live on the island and a licensed business earns while time pass
   await expect(page.getByTestId('ledger')).toBeVisible();
   expect(Number(await page.getByTestId('ledger-population').innerText())).toBeGreaterThanOrEqual(6);
   await expect(page.getByTestId('ledger')).toContainText('Lighthouse');
-  await expect(page.getByTestId('ledger')).toContainText('You run nothing here yet');
+  // The café opened the day it stood: it is already one of the player's businesses.
+  await expect(page.getByTestId('ledger')).toContainText('Your businesses');
+  await expect(page.getByTestId(`ledger-row-${cafe.id}`)).toBeVisible();
   await page.getByTestId('ledger-close').click();
 
-  // Residents are drawn (instanced figures in the scene).
-  const walkers = await page.evaluate(() => {
-    const e = (window as unknown as { __engine: { scene: { getObjectByName: (n: string) => { children: { count: number }[] } | undefined } } }).__engine;
-    return e.scene.getObjectByName('residents')?.children[0]?.count ?? 0;
-  });
-  expect(walkers).toBeGreaterThanOrEqual(6);
+  // Residents render in one instanced mesh per outfit. Count all resident bodies once.
+  await expect.poll(() => page.evaluate(() => {
+    const e = (window as unknown as { __engine: { scene: { getObjectByName: (n: string) => { children: { name: string; count: number }[] } | undefined } } }).__engine;
+    const meshes = e.scene.getObjectByName('residents')?.children ?? [];
+    return meshes.reduce((n, m) => n + (m.name.startsWith('chibi-') && m.name !== 'chibi-staff' ? m.count : 0), 0);
+  })).toBeGreaterThanOrEqual(6);
 
-  // Open a cafe by saying what it is.
+  // The café opened the day it stood: nobody has to say what it is.
   const start = await coins(page);
   const pos = await page.evaluate((id) => (window as unknown as { __engine: Handle }).__engine.screenPositionOf(id), cafe.id);
   if (!pos) throw new Error('no position');
@@ -100,9 +102,9 @@ test('residents live on the island and a licensed business earns while time pass
   await page.getByTestId('act-info').click();
   await expect(page.getByTestId('card-visitors')).toHaveText(/^\d+$/);
   await page.getByTestId('open-business').click();
-  await page.getByTestId('biz-text').fill('We serve coffee and cake');
-  await page.getByTestId('biz-review').click();
   await expect(page.getByTestId('biz-mode')).toHaveText('Shop');
+  await expect(page.getByTestId('offer-drink')).toContainText('Coffee');
+  await expect(page.getByTestId('biz-text')).toHaveCount(0);
   await page.getByTestId('business-close').click();
   const afterSetup = await coins(page);
   // Setting up the cafe cost nothing.

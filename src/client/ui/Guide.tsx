@@ -10,7 +10,7 @@ import { tr } from '../i18n/rich';
 import type { MessageKey } from '../i18n/en';
 import { useGame } from '../state/store';
 
-type Step = { id: 'land' | 'build' | 'biz' | 'earn' | 'community' | 'reach'; done: boolean; body: ReactNode; go: () => void };
+type Step = { id: 'land' | 'build' | 'biz' | 'earn' | 'community' | 'reach' | 'fishery' | 'pier'; done: boolean; body: ReactNode; go: () => void };
 
 const KEY = 'islands.guideClosed';
 
@@ -26,7 +26,7 @@ export const Guide = ({ island }: { island: IslandDTO }) => {
     try {
       // On a phone the island is small, so the guide starts folded to one line.
       const saved = window.localStorage.getItem(KEY);
-      return saved === null ? window.innerWidth < 900 || window.innerHeight < 700 : saved === '1';
+      return saved === null ? import.meta.env.MODE === 'harbor' || window.innerWidth < 900 || window.innerHeight < 700 : saved === '1';
     } catch {
       return false;
     }
@@ -45,7 +45,7 @@ export const Guide = ({ island }: { island: IslandDTO }) => {
   });
   const place = places?.find(p => p.objectId === target?.id);
   const def = target && getBuiltinAsset(target.assetId);
-  const reach = target && objectReach(target, island.objects, places);
+  const reach = target && objectReach(target, island.objects, places, island.grid);
   const cheapest = BUILTIN_ASSETS.filter(x => x.category === 'building').sort((x, y) => x.cost - y.cost)[0];
   const inspect = () => {
     if (!target) return;
@@ -73,13 +73,15 @@ export const Guide = ({ island }: { island: IslandDTO }) => {
       },
     },
   ];
-  if (def?.community) {
+  if (place?.coastalBusiness) {
+    steps.push({ id:place.coastalBusiness, done:place.revenueToday > 0, body: t(place.coastalBusiness === 'fishery' ? 'guide.fishery.b' : 'guide.pier.b'), go:inspect });
+  } else if (def?.community) {
     steps.push({ id: 'community', done: place !== undefined, body: place
       ? t('guide.community.b', { name: def.name, n: place.residents }) : t('guide.check'), go: inspect });
   } else if (reach && !place?.licensed && def?.category !== 'building') {
     const { radius, recipients, nearest } = reach;
     const inRange = recipients.length > 0 || (reach.kind === 'none' && !!nearest && nearest.distance < radius);
-    const body = inRange ? reach.kind === 'none' ? reach.summary : t('guide.reach.inside', { radius, names: recipients.map(shop => shop.name).join(', ') })
+    const body = reach.role === 'village' ? reach.summary : inRange ? reach.kind === 'none' ? reach.summary : t('guide.reach.inside', { radius, names: recipients.map(shop => shop.name).join(', ') })
       : nearest ? t('guide.reach.near', { radius, name: nearest.name, distance: Math.max(1, Math.ceil(nearest.distance - radius)) })
       : t('guide.reach.empty', { radius });
     steps.push({ id: 'reach', done: inRange, body, go: inspect });

@@ -6,6 +6,7 @@ import type { BoardClaimRequest, BoardClaimResponse, BoardDTO, TipsCollectRespon
   BuyLandResponse,
   BuyResponse,
   StudioJobDTO,
+  StudioBacklogDTO,
   StudioSite,
   EconomyDTO,
   EconomyResponse,
@@ -48,7 +49,7 @@ import {
 } from '../../shared/world/editor';
 import type { PlacedObject } from '../../shared/world/islandGenerator';
 import { businessOwnerId, canOperateBusiness, missingLand, ownsRect, tilesOwnedBy, type Claim } from '../../shared/world/land';
-import { Terrain, decodeGrid, encodeGrid, type TerrainType } from '../../shared/world/terrain';
+import { Terrain, decodeGrid, encodeGrid, type EncodedGrid, type TerrainType } from '../../shared/world/terrain';
 import type { MailInboxResponse, MailThreadDTO } from '../../shared/api/parcelSocial';
 import { apiHeaders, gameRequest, onIslandChanged, platformReady, purchaseGold } from '../platform/platform';
 import { t } from '../i18n';
@@ -59,7 +60,18 @@ export type LoadState = 'loading' | 'ready' | 'error';
 export type Tool = 'hand' | 'terrain' | 'place' | 'lot' | 'claim';
 export type MarketTab = 'browse' | 'create' | 'mine' | 'land';
 /** A Studio order waiting for the design ahead of it. `body` is the request exactly as it will be sent. */
-export type QueuedDesign = { id: string; prompt: string; site: StudioSite; createdAt: number; body: string };
+export type QueuedDesign = {
+  id: string; prompt: string; site?: StudioSite; createdAt: number; body: string;
+  /** Whether this order uses the free daily design, and the Gold it will cost otherwise (kept to budget the queue). */
+  daily?: boolean; price?: number;
+};
+/** What the island spotlight shows (IslandSpotlight.tsx). */
+export type SpotlightRequest =
+  | { kind: 'crown'; game: 'fishing' | 'golf' }
+  | { kind: 'rank'; rank: number }
+  | { kind: 'owner'; userId: string; name: string }
+  | { kind: 'design'; assetId: string };
+
 export const STUDIO_QUEUE_MAX = 5;
 type DistrictPage = { claimId: string; claim?: Claim } | { objectId: string };
 
@@ -264,6 +276,27 @@ type GameState = {
   buyLandForLot: (expectedPrice: number) => Promise<void>;
   /** Commissions a design at the marked lot and immediately resumes play. */
   createOnLot: (prompt: string, daily?: boolean) => Promise<void>;
+  /** The Studio workshop: a room of its own where designs are commissioned by size. Building drafts stay untouched. */
+  workshopOpen: boolean;
+  /**
+   * Something on the island lit up for a moment: a champion's, a top earner's or one owner's places, or every copy
+   * of a Studio design. Its buildings glow and the rest of the island dims (see IslandSpotlight.tsx).
+   */
+  spotlight: SpotlightRequest | null;
+  /** The buildings the spotlight lights: their roof tags stay up while the others step back. */
+  spotlightLit: string[];
+  showSpotlight: (request: SpotlightRequest) => void;
+  closeSpotlight: () => void;
+  openWorkshop: () => void;
+  closeWorkshop: () => void;
+  /** Commissions a design of the chosen size. It goes to the player's designs; nothing on the island changes. */
+  createInWorkshop: (prompt: string, footprint: [number, number], daily: boolean, price?: number) => Promise<void>;
+  /** The order on the bench: whether it uses the free daily design and what it will cost, so the queue is budgeted. */
+  studioBench: { daily: boolean; price: number } | null;
+  /** When an unsaved building draft was brought back from this browser after a reload. */
+  draftRestoredAt: number | null;
+  /** Why the piece under the cursor cannot be placed there (null when it can, or nothing is being placed). */
+  placeWhy: string | null;
   retryStudioJob: () => Promise<void>;
   placeStudioAtSite: (jobId?: string) => boolean;
   finishStudio: () => void;
@@ -272,7 +305,7 @@ type GameState = {
   setClaim: (rect: Rect | null) => void;
   /** Buys the marked land with Coins. */
   buyLand: (expectedPrice: number, rect?: Rect, thenLot?: Rect) => Promise<void>;
-  buyListing: (listingId: string) => Promise<void>;
+  buyListing: (listingId: string, expectedPrice: number) => Promise<string | null>;
   listAsset: (assetId: string, price: number) => Promise<void>;
   unlistAsset: (listingId: string) => Promise<void>;
 };
@@ -287,6 +320,45 @@ export const pendingCost = (edit: EditSession, userId?: string | null): number =
   editCost(edit.base.objects, edit.state.objects, userId);
 
 export const isDirty = (edit: EditSession | null): boolean => !!edit && edit.past.length > 0;
+
+/**
+ * Unsaved building work is kept in this browser per player and island, so a reload, a crash or
+ * a trip to the Studio never throws away what was being decorated. Only Save or Cancel clear it.
+ */
+type StoredDraft = { base: IslandDTO; grid: EncodedGrid; objects: PlacedObject[]; at: number };
+const draftKey = (viewer: string | null | undefined, islandId: string): string | null => (viewer ? 'lands:draft:' + viewer + ':' + islandId : null);
+const storage = (): Storage | null => {
+  try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; }
+};
+export const writeDraft = (viewer: string | null | undefined, edit: EditSession): void => {
+  const key = draftKey(viewer, edit.base.id);
+  if (!key) return;
+  try {
+    storage()?.setItem(key, JSON.stringify({ base: edit.base, grid: encodeGrid(edit.state.grid), objects: edit.state.objects, at: Date.now() } satisfies StoredDraft));
+  } catch { /* A full store keeps the draft in memory only. */ }
+};
+let draftTimer: ReturnType<typeof setTimeout> | undefined;
+export const forgetDraft = (viewer: string | null | undefined, islandId: string): void => {
+  // A write still waiting must not bring back a draft that was just saved or cancelled.
+  clearTimeout(draftTimer);
+  const key = draftKey(viewer, islandId);
+  try { if (key) storage()?.removeItem(key); } catch { /* Nothing to forget. */ }
+};
+/** Is unsaved building work kept for this island? (Checks the key only; cheap enough to ask on render.) */
+export const hasDraft = (viewer: string | null | undefined, islandId: string): boolean => {
+  const key = draftKey(viewer, islandId);
+  try { return !!key && storage()?.getItem(key) != null; } catch { return false; }
+};
+export const readDraft = (viewer: string | null | undefined, islandId: string): StoredDraft | null => {
+  const key = draftKey(viewer, islandId);
+  try {
+    const raw = key ? storage()?.getItem(key) : null;
+    const draft = raw ? (JSON.parse(raw) as StoredDraft) : null;
+    return draft && draft.base?.id === islandId && typeof draft.grid?.t === 'string' && Array.isArray(draft.objects) ? draft : null;
+  } catch {
+    return null;
+  }
+};
 
 export const mayManageBusiness = (s: Pick<GameState, 'island' | 'economy' | 'viewer'>, objectId: string): boolean => {
   const object = s.island?.objects.find(o => o.id === objectId);
@@ -450,8 +522,49 @@ export const useGame = create<GameState>((set, get) => {
   let studioEpoch = 0;
   let studioViewer: string | null = null;
   const queueKey = (): string | null => (studioViewer ? 'lands:studio-queue:' + studioViewer : null);
+  /**
+   * The waiting line also lives on the server (/api/assets/backlog), which starts the next order itself when a
+   * design is issued: the line keeps moving with the game closed and shows on any device. Nothing is sent until
+   * this game has read the server's line once, so a stale local list cannot wipe orders made elsewhere.
+   */
+  let backlogRead = false;
+  let backlogTimer: ReturnType<typeof setTimeout> | undefined;
+  const syncBacklog = (): void => {
+    if (!studioViewer || !backlogRead) return;
+    clearTimeout(backlogTimer);
+    backlogTimer = setTimeout(() => {
+      const orders = get().studioQueue.map(o => ({ id: o.id, prompt: o.prompt, createdAt: o.createdAt, body: o.body, daily: o.daily, price: o.price, site: o.site }));
+      void gameRequest('/api/assets/backlog', { method: 'POST', headers: { 'Content-Type': 'application/json', ...apiHeaders() }, body: JSON.stringify({ orders }) }).catch(() => {});
+    }, 60);
+  };
+  const pullBacklog = async (epoch: number, tries = 0): Promise<void> => {
+    try {
+      const res = await gameRequest('/api/assets/backlog', { headers: apiHeaders() });
+      if (epoch !== studioEpoch) return;
+      if (!res.ok) throw new Error('Studio line unavailable');
+      const data = await res.json() as StudioBacklogDTO;
+      if (epoch !== studioEpoch || !Array.isArray(data?.orders)) return;
+      const started = (data.started ?? []).filter(j => j?.id);
+      const startedIds = new Set(started.map(j => j.id)), onServer = new Set(data.orders.map(o => o.id));
+      // Finished while the game was closed: announced like any other finished piece.
+      const finished = started.filter(j => j.status === 'ready' && j.result?.asset?.id);
+      learn(finished.map(j => j.result!.asset));
+      set(s => ({
+        studioQueue: [...data.orders, ...s.studioQueue.filter(o => !onServer.has(o.id) && !startedIds.has(o.id))].slice(0, STUDIO_QUEUE_MAX),
+        studioDone: [...s.studioDone.filter(d => !finished.some(j => j.id === d.id)), ...finished].slice(-STUDIO_QUEUE_MAX),
+        owned: [...new Set([...s.owned, ...finished.map(j => j.result!.asset.id)])],
+      }));
+      backlogRead = true;
+      saveQueue();
+      if (started.length) void gameRequest('/api/assets/backlog/seen', { method: 'POST', headers: { 'Content-Type': 'application/json', ...apiHeaders() }, body: JSON.stringify({ ids: [...startedIds] }) }).catch(() => {});
+      setTimeout(() => advanceQueue(), 0);
+    } catch {
+      if (epoch === studioEpoch && tries < 3) setTimeout(() => void pullBacklog(epoch, tries + 1), 4000);
+    }
+  };
   /** The waiting orders and the finished ones not yet placed outlive a reload of the game. */
   const saveQueue = (): void => {
+    syncBacklog();
     const key = queueKey();
     if (!key) return;
     try {
@@ -465,7 +578,7 @@ export const useGame = create<GameState>((set, get) => {
     if (!key) return;
     try {
       const kept = JSON.parse(localStorage.getItem(key) ?? 'null') as { queue?: QueuedDesign[]; done?: StudioJobDTO[] } | null;
-      const queue = (kept?.queue ?? []).filter(o => o && typeof o.id === 'string' && typeof o.body === 'string' && o.site).slice(0, STUDIO_QUEUE_MAX);
+      const queue = (kept?.queue ?? []).filter(o => o && typeof o.id === 'string' && typeof o.body === 'string').slice(0, STUDIO_QUEUE_MAX);
       const done = (kept?.done ?? []).filter(j => j?.status === 'ready' && j.result?.asset?.id).slice(-STUDIO_QUEUE_MAX);
       learn(done.map(j => j.result!.asset));
       set({ studioQueue: queue, studioDone: done });
@@ -480,10 +593,12 @@ export const useGame = create<GameState>((set, get) => {
     const [next, ...rest] = s.studioQueue;
     const epoch = ++studioEpoch;
     set({
-      studioDone: job?.status === 'ready' && job.result && job.site ? [...s.studioDone.filter(d => d.id !== job.id), job].slice(-STUDIO_QUEUE_MAX) : s.studioDone,
+      // A finished piece stays announced while the next order is on the bench, whether it has a lot or came from the workshop.
+      studioDone: job?.status === 'ready' && job.result ? [...s.studioDone.filter(d => d.id !== job.id), job].slice(-STUDIO_QUEUE_MAX) : s.studioDone,
       studioQueue: rest,
       studioJob: { id: next.id, status: 'queued', createdAt: Date.now(), prompt: next.prompt, site: next.site },
       studioSubmitting: true, studioBusy: true, studioReconnecting: false,
+      studioBench: { daily: !!next.daily, price: next.price ?? 0 },
     });
     saveQueue();
     void sendOrder(epoch, next.id, { body: next.body });
@@ -491,7 +606,7 @@ export const useGame = create<GameState>((set, get) => {
   const receiveJob = (job: StudioJobDTO, submitted: boolean, previousGold: GoldDTO | null): void => {
     if (!job?.id || (job.status === 'ready' && !job.result?.asset?.id)) throw new Error('Incomplete Studio receipt');
     const busy = job.status === 'queued' || job.status === 'generating';
-    set({ studioJob: job, studioBusy: busy, studioSubmitting: false, studioReconnecting: false });
+    set({ studioJob: job, studioBusy: busy, studioSubmitting: false, studioReconnecting: false, ...(busy ? {} : { studioBench: null }) });
     if (busy) return;
     // The Studio is free again: the next order in line goes in once this result has been taken in.
     setTimeout(() => advanceQueue(), 0);
@@ -574,23 +689,23 @@ export const useGame = create<GameState>((set, get) => {
       void trackJob(epoch, id, true, order);
     }
   };
-  const submitDesign = async (input: { prompt: string; footprint?: [number, number]; category?: CustomCategory; daily?: boolean } | { remakeOrnament: string }, lot: Rect | null) => {
+  const submitDesign = async (input: { prompt: string; footprint?: [number, number]; category?: CustomCategory; daily?: boolean } | { remakeOrnament: string }, lot: Rect | null, price = 0) => {
+    const daily = 'daily' in input && !!input.daily;
     const { studioBusy, studioSubmitting, studioReconnecting, studioQueue, island, edit } = get();
     if (lot && (!island || edit?.saving)) return;
     const site = lot && island ? { ...lot, islandId: island.id } : undefined;
     const prompt = 'prompt' in input ? input.prompt : getBuiltinAsset(input.remakeOrnament)?.name ?? '';
     const failedAhead = get().studioJob?.status === 'failed' && studioQueue.length > 0;
+    // Commissioning never touches the building draft: whatever the player was decorating stays on screen and editable.
+    const keepBuilding = site && edit ? { edit: { ...edit, tool: 'hand' as const, lot: null, movingId: null, stroking: false }, selected: null, lotNote: null, lotWant: null } : {};
     if (studioBusy || studioSubmitting || studioReconnecting || failedAhead) {
-      // Another design is on the bench. An order for a marked lot waits its turn there; the player goes on playing.
-      if (!site || 'remakeOrnament' in input || studioQueue.length >= STUDIO_QUEUE_MAX) return;
+      // Another design is on the bench. The new order waits its turn; the player goes on playing.
+      if ('remakeOrnament' in input || studioQueue.length >= STUDIO_QUEUE_MAX) return;
       const waiting = crypto.randomUUID();
       set({
-        studioQueue: [...studioQueue, { id: waiting, prompt, site, createdAt: Date.now(), body: JSON.stringify({ ...input, site, requestId: waiting }) }],
+        studioQueue: [...studioQueue, { id: waiting, prompt, site, createdAt: Date.now(), body: JSON.stringify({ ...input, site, requestId: waiting }), daily, price }],
         marketError: null, studioResult: null,
-        ...(edit ? {
-          parkedEdit: edit.past.length || edit.future.length ? { ...edit, tool: 'hand', lot: null, movingId: null, stroking: false } : null,
-          edit: null, selected: null, lotNote: null, lotWant: null,
-        } : {}),
+        ...keepBuilding,
       });
       saveQueue();
       return;
@@ -599,11 +714,8 @@ export const useGame = create<GameState>((set, get) => {
     const id = 'remakeOrnament' in input ? ornamentRemakeId(input.remakeOrnament) : crypto.randomUUID();
     set({
       studioJob: { id, status: 'queued', createdAt: Date.now(), prompt, site }, studioSubmitting: true, studioBusy: true,
-      studioReconnecting: false, marketError: null, studioResult: null,
-      ...(site && edit ? {
-        parkedEdit: edit.past.length || edit.future.length ? { ...edit, tool: 'hand', lot: null, movingId: null, stroking: false } : null,
-        edit: null, selected: null, lotNote: null, lotWant: null,
-      } : {}),
+      studioReconnecting: false, marketError: null, studioResult: null, studioBench: { daily, price },
+      ...keepBuilding,
     });
     await sendOrder(epoch, id, { body: JSON.stringify({ ...input, site, requestId: id }) });
   };
@@ -748,12 +860,12 @@ export const useGame = create<GameState>((set, get) => {
         if (!isInitResponse(data)) throw new Error('Unexpected response');
         // Register designs before the island is shown so the renderer can resolve them.
         learn(data.assets ?? []);
-        if (data.daily) window.setTimeout(() => set({ daily: null }), 7000);
         // Only a response that carries a gift may change it: a second load must not wipe the news.
-        const showTutorial = !!data.firstVisit && !!data.viewer.userId && !dismissedTutorials.has(data.viewer.userId);
+        const residentsDemo = import.meta.env.MODE === 'harbor' && data.island.id === 'locals-harbor';
+        const showTutorial = !residentsDemo && !!data.firstVisit && !!data.viewer.userId && !dismissedTutorials.has(data.viewer.userId);
         // Back on a later island day, with books that closed yesterday: show how it went, once.
         let dayCard: { day: number } | null = null;
-        if (!preview && data.viewer.userId && data.economy) {
+        if (!preview && !residentsDemo && data.viewer.userId && data.economy) {
           const seenKey = `lands:seen-day:${data.viewer.userId}:${data.island.id}`;
           try {
             const seen = Number(window.localStorage.getItem(seenKey));
@@ -778,8 +890,9 @@ export const useGame = create<GameState>((set, get) => {
           studioViewer = data.viewer.userId;
           const epoch = ++studioEpoch;
           set({ studioJob: null, studioBusy: false, studioSubmitting: false, studioReconnecting: false, studioResult: null, lastCreated: null, studioQueue: [], studioDone: [] });
+          backlogRead = false;
           restoreQueue();
-          if (studioViewer) void trackJob(epoch, '', false);
+          if (studioViewer) { void trackJob(epoch, '', false); void pullBacklog(epoch); }
         }
         // On Reddit, neighbours' changes arrive as they happen; the poll remains as the fallback.
         stopListening();
@@ -863,13 +976,25 @@ export const useGame = create<GameState>((set, get) => {
       const { island, parkedEdit, quick } = get();
       if (!island) return;
       // One-tap edits save their own temporary draft. Only entering Build resumes paused work.
-      const resume = !quick && parkedEdit?.base.id === island.id ? parkedEdit : null;
+      const parked = !quick && parkedEdit?.base.id === island.id ? parkedEdit : null;
+      // Work left unsaved in this browser (a reload, a crash) comes back exactly as it was.
+      const kept = !parked && !quick ? readDraft(get().viewer?.userId, island.id) : null;
+      const restored: EditSession | null = kept ? {
+        base: kept.base,
+        state: { grid: decodeGrid(kept.grid), objects: kept.objects },
+        past: [{ grid: decodeGrid(kept.base.grid), objects: kept.base.objects }],
+        future: [],
+        tool: 'hand', terrain: Terrain.Grass, brush: 1, assetId: null, turns: 0, movingId: null,
+        lot: null, claim: null, stroking: false, saving: false, error: null,
+      } : null;
+      const resume = parked ?? restored;
       set({
         mailboxOpen: false, marketTab: null, boardOpen: false,
         businessFor: null,
         selected: null,
         cinematic: false,
-        ...(resume ? { parkedEdit: null } : {}),
+        ...(parked ? { parkedEdit: null } : {}),
+        ...(restored ? { draftRestoredAt: Date.now() } : {}),
         edit: resume ?? {
           base: island,
           state: { grid: decodeGrid(island.grid), objects: island.objects },
@@ -898,6 +1023,9 @@ export const useGame = create<GameState>((set, get) => {
       get().startEdit();
     },
     cancelEdit: () => {
+      const { edit, quick, viewer } = get();
+      // Cancel is the player throwing the draft away on purpose. A one-tap edit's own temporary draft never touches the kept one.
+      if (edit && !quick) forgetDraft(viewer?.userId, edit.base.id);
       set({ edit: null, selected: null, studioResult: null });
     },
     setTool: (tool) => set((s) => (s.edit ? { edit: { ...s.edit, tool, movingId: null }, selected: tool === 'hand' ? s.selected : null } : {})),
@@ -1043,6 +1171,7 @@ export const useGame = create<GameState>((set, get) => {
         }
         const savedAt = Date.now();
         window.setTimeout(() => set((s) => (s.savedAt === savedAt ? { savedAt: null } : {})), 2600);
+        if (!get().quick) forgetDraft(get().viewer?.userId, edit.base.id);
         set({ island: ok.island, wallet: ok.wallet, edit: null, selected: null, savedAt, studioResult: null });
         // What was just built may have opened for business: bring the books up to date right away.
         void get().pollEconomy();
@@ -1303,6 +1432,29 @@ export const useGame = create<GameState>((set, get) => {
       if (!lot) return;
       await submitDesign({ prompt, daily, footprint: [lot.w, lot.d] }, lot);
     },
+    workshopOpen: false,
+    spotlight: null,
+    spotlightLit: [],
+    showSpotlight: request => {
+      // It takes the whole screen: whatever sheet or card was open makes way.
+      set({ spotlight: request, selected: null, ledgerOpen: false, marketTab: null, districtPage: null, boardOpen: false, mailboxOpen: false });
+    },
+    closeSpotlight: () => set({ spotlight: null, spotlightLit: [] }),
+    openWorkshop: () => {
+      // The workshop sits over whatever the player was doing; a building draft underneath is left exactly as it is.
+      set((s) => ({
+        workshopOpen: true, marketTab: null, marketError: null, selected: null, studioResult: null,
+        edit: s.edit && s.edit.tool === 'lot' ? { ...s.edit, tool: 'hand', lot: null } : s.edit,
+      }));
+      void get().fetchMarket();
+    },
+    closeWorkshop: () => set({ workshopOpen: false, marketError: null }),
+    createInWorkshop: async (prompt, footprint, daily, price = 0) => {
+      await submitDesign({ prompt, daily, footprint }, null, price);
+    },
+    studioBench: null,
+    draftRestoredAt: null,
+    placeWhy: null,
     retryStudioJob: async () => {
       const { studioJob: job, island, studioBusy } = get();
       if (studioBusy || job?.status !== 'failed' || !job.canRetry || (job.site && job.site.islandId !== island?.id)) return;
@@ -1342,12 +1494,17 @@ export const useGame = create<GameState>((set, get) => {
       set(s => ({ owned: s.owned.includes(fitted.asset.id) ? s.owned : [...s.owned, fitted.asset.id] }));
       return fitted.asset;
     },
-    buyListing: async (listingId) => {
-      const data = await marketPost<BuyResponse>('/api/market/buy', { listingId });
-      if (!data) return;
+    buyListing: async (listingId, expectedPrice) => {
+      const data = await marketPost<BuyResponse>('/api/market/buy', { listingId, expectedPrice });
+      if (!data) {
+        const error = get().marketError ?? 'internal';
+        if (error === 'conflict' || error === 'not_found') await get().fetchMarket();
+        return error;
+      }
       learn([data.asset]);
-      set((s) => ({ wallet: data.wallet, owned: [...s.owned, data.asset.id] }));
+      set((s) => ({ wallet: data.wallet, owned: [...new Set([...s.owned, data.asset.id])] }));
       await get().fetchMarket();
+      return null;
     },
     listAsset: async (assetId, price) => {
       const data = await marketPost<ListAssetResponse>('/api/market/list', { assetId, price });
@@ -1358,6 +1515,17 @@ export const useGame = create<GameState>((set, get) => {
       if (data) await get().fetchMarket();
     },
   };
+});
+
+// Every change to a real (not one-tap) building draft is written to this browser shortly after it happens.
+useGame.subscribe((s, prev) => {
+  if (s.edit === prev.edit || s.quick || !s.edit) return;
+  const edit = s.edit, viewer = s.viewer?.userId;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    if (isDirty(edit)) writeDraft(viewer, edit);
+    else forgetDraft(viewer, edit.base.id);
+  }, 350);
 });
 
 export const myClaims = (island: IslandDTO | null, userId: string | null): Claim[] => (island?.claims ?? []).filter((c) => c.owner === userId);

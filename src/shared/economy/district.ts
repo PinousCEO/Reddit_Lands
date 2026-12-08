@@ -1,3 +1,4 @@
+import type { Rect } from '../world/editor';
 import { hash2 } from '../core/rng';
 import type { ResidentialOrigin, ShopEnvironment } from './environment';
 import type { BizStats, SimBusiness, SimOffer } from './sim';
@@ -24,8 +25,8 @@ export const trafficDraw = (visits: number): number =>
   DISTRICT_RULES.maxTrafficDraw * visits / (DISTRICT_RULES.visitsAtHalfDraw + visits);
 
 /** Appraise each tile so splitting a parcel never creates a more valuable plot. Starter grants are applied separately. */
-export const appraiseLand = (rect: { x0: number; y0: number; w: number; d: number }, places: readonly DistrictPlace[], basePerTile: number): number => {
-  let sum = 0;
+export const appraiseLandTiles = (rect: Rect, places: readonly DistrictPlace[], basePerTile: number): number[] => {
+  const values: number[] = [];
   for (let z = rect.y0; z < rect.y0 + rect.d; z++) {
     for (let x = rect.x0; x < rect.x0 + rect.w; x++) {
       const center = { x: x + 0.5, z: z + 0.5 };
@@ -39,11 +40,14 @@ export const appraiseLand = (rect: { x0: number; y0: number; w: number; d: numbe
       // Completed trade and destinations each raise the appraisal; neither can grow without bound.
       const premium = DISTRICT_RULES.maxLandPremium * (Math.min(DISTRICT_RULES.maxStructuralDraw, structural) + trafficDraw(visits)) /
         (DISTRICT_RULES.maxStructuralDraw + DISTRICT_RULES.maxTrafficDraw);
-      sum += Math.round(basePerTile * (1 + premium));
+      values.push(Math.round(basePerTile * (1 + premium)));
     }
   }
-  return sum;
+  return values;
 };
+
+export const appraiseLand = (rect: Rect, places: readonly DistrictPlace[], basePerTile: number): number =>
+  appraiseLandTiles(rect, places, basePerTile).reduce((sum, value) => sum + value, 0);
 
 export const mainNeed = (needs: Partial<Record<Need, number>>): Need | undefined => {
   let top: Need | undefined;

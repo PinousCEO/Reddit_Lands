@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { AssetDef } from '../../shared/assets/catalog';
 import { MARKET_RULES } from '../../shared/assets/custom';
 import { marineSubject } from '../../shared/assets/marine';
+import { coastalSubject } from '../../shared/assets/coastalPurpose';
 import { MAX_LOT, isWaterLot } from '../../shared/world/editor';
 import { communityResidents } from '../../shared/assets/purpose';
 import { amenityOf } from '../../shared/economy/amenity';
@@ -24,7 +25,7 @@ import { IconX } from './icons';
  */
 
 /** Ideas that suit the size of the marked lot. Nobody picks a kind: what a thing is follows from its description. */
-const IDEAS = (side: number): string[] =>
+export const IDEAS = (side: number): string[] =>
   side <= 1
     ? ['A stone lantern', 'A pink cherry blossom tree', 'A cola vending machine', 'A wooden signpost with a sleeping cat']
     : side <= 2
@@ -32,16 +33,17 @@ const IDEAS = (side: number): string[] =>
       : ['A high school with a clock over the door', 'A cat cafe with a round tower', 'A wide stone gate with two lanterns', 'A golden dragon rising into the sky'];
 
 /** What the finished piece was judged to be, and what that does on the island. */
-const verdictOf = (def: AssetDef): { name: string; what: string } => {
+export const verdictOf = (def: AssetDef): { name: string; what: string } => {
   if (def.community) return { name: t(`community.name.${def.community}` as MessageKey), what: t('studio.verdict.community', { n: communityResidents(def) }) };
   const name = t(`category.${def.category}` as MessageKey);
+  if (def.coastalUse) return { name, what: t(`coast.${def.coastalUse}`) };
   if (def.category === 'building') return { name, what: t('studio.verdict.shop') };
   if (def.category === 'landmark') return { name, what: t('studio.verdict.landmark') };
   const use = amenityOf(def);
   return { name, what: use === 'none' ? t('studio.verdict.decor') : t(`use.${use}` as MessageKey) };
 };
 
-const ERRORS: Record<string, MessageKey> = {
+export const ERRORS: Record<string, MessageKey> = {
   daily_used: 'studio.daily.used',
   insufficient_gold: 'market.error.gold',
   generation_failed: 'market.error.generation',
@@ -73,7 +75,7 @@ export const Studio = () => {
 
   const a = useGame.getState();
   const side = lot ? Math.max(lot.w, lot.d) : 0;
-  const wrongSurface = !!prompt.trim() && watery !== !!marineSubject(prompt);
+  const wrongSurface = !!prompt.trim() && watery !== !!(marineSubject(prompt) || coastalSubject(prompt));
   const footprint = pricedDesignFootprint(prompt, lot ? [lot.w, lot.d] : undefined);
   const price = designGold(prompt, footprint);
   const [clock, setClock] = useState(Date.now);
@@ -123,7 +125,7 @@ export const Studio = () => {
           {placed && <button className="studio__ghost" onClick={a.rotateCreated} disabled={saving} data-testid="studio-rotate">
             {t('edit.rotate')}
           </button>}
-          <button className="studio__ghost" disabled={saving} onClick={a.startLot} data-testid="studio-again">{t('studio.another')}</button>
+          <button className="studio__ghost" disabled={saving} onClick={a.openWorkshop} data-testid="studio-again">{t('studio.another')}</button>
           <button className="studio__ghost" disabled={saving} onClick={a.finishStudio} data-testid="studio-finish">
             {t('studio.keepBuilding')}
           </button>
@@ -219,7 +221,7 @@ export const Studio = () => {
           data-testid="create-prompt"
         />
         <div className="studio__ideas">
-          {(watery ? ['A cruise liner with coral funnels', 'A covered boarding pier', 'A sailboat with yellow sails'] : IDEAS(side)).map((idea) => (
+          {(watery ? ['A covered boarding pier', 'A floating fish farm', 'An overwater inn', 'A floating wave sculpture', 'A cruise liner with coral funnels', 'A sailboat with yellow sails'] : IDEAS(side)).map((idea) => (
             <button key={idea} disabled={busy} onClick={() => setPrompt(idea)}>
               {idea}
             </button>

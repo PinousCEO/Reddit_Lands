@@ -11,7 +11,8 @@ export const sharedUniforms = {
   uSkyTint: { value: new THREE.Color('#bcd6f2') },
   uSunDir: { value: new THREE.Vector3(0.5, 0.8, 0.3) },
   /** Spotlight on a lot: xy = world-space center (x, z), zw = half size. Everything else dims. */
-  uSpotRects: { value: [new THREE.Vector4(0, 0, 1, 1), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+  // Up to eight lit rectangles: a lot, the player's land, or the buildings in a spotlight.
+  uSpotRects: { value: [new THREE.Vector4(0, 0, 1, 1), ...Array.from({ length: 7 }, () => new THREE.Vector4())] },
   /** How many of the rectangles are in use (0 = everything is dim). */
   uSpotCount: { value: 0 },
   /** 0 = no spotlight, 1 = surroundings fully dimmed. */
@@ -152,7 +153,7 @@ gl_Position = projectionMatrix * mvPosition;`
         `#include <common>
 varying vec3 vWorldPos;
 uniform vec3 uSkyTint;
-uniform vec4 uSpotRects[4];
+uniform vec4 uSpotRects[8];
 uniform float uSpotCount;
 uniform float uSpotAmount;
 ${GLSL_NOISE}
@@ -170,7 +171,7 @@ ${patch.fragmentColor ?? ''}`
 if (uSpotAmount > 0.001) {
   // Rounded-rectangle spotlight: full light on the lot, dusk-blue shade around it.
   float sd = 1.0e4;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 8; i++) {
     if (float(i) >= uSpotCount) break;
     vec2 sq = abs(vWorldPos.xz - uSpotRects[i].xy) - uSpotRects[i].zw;
     sd = min(sd, length(max(sq, 0.0)) + min(max(sq.x, sq.y), 0.0));

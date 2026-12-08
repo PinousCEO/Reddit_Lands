@@ -7,13 +7,19 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
  * focus moves are eased so selecting a building glides the view to it.
  */
 
+export type CameraView = { target: THREE.Vector3; offset: THREE.Vector3; zoom: number };
+
 export type CameraRig = {
   camera: THREE.OrthographicCamera;
   controls: OrbitControls;
   resize: (width: number, height: number) => void;
-  update: (dt: number) => void;
+  update: (dt: number, subject?: THREE.Vector3 | null) => void;
   /** Glide to look at a world position. */
   focus: (target: THREE.Vector3, zoom?: number, seconds?: number) => void;
+  track: (target: THREE.Vector3, zoom: number) => void;
+  stopMove: () => void;
+  captureView: () => CameraView;
+  restoreView: (view: CameraView) => void;
   /** Frame the whole island. */
   overview: (seconds?: number) => void;
   setCinematic: (on: boolean) => void;
@@ -46,7 +52,7 @@ export const createCameraRig = (dom: HTMLElement, islandTiles: number): CameraRi
   controls.minPolarAngle = THREE.MathUtils.degToRad(22);
   controls.maxPolarAngle = THREE.MathUtils.degToRad(74);
   controls.minZoom = 0.55;
-  controls.maxZoom = 7;
+  controls.maxZoom = 36;
   controls.zoomSpeed = 1.1;
   controls.rotateSpeed = 0.55;
   controls.panSpeed = 1.0;
@@ -67,11 +73,20 @@ export const createCameraRig = (dom: HTMLElement, islandTiles: number): CameraRi
     camera.updateProjectionMatrix();
   };
 
-  type Tween = { t: number; dur: number; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; fromZoom: number; toZoom: number };
+  type Tween = {
+    t: number; dur: number; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; fromZoom: number; toZoom: number;
+    tracking?: boolean; orbit?: { from: THREE.Vector3; to: THREE.Vector3 };
+  };
   let tween: Tween | null = null;
   const limit = islandTiles * 0.48;
+  const harborLimit = islandTiles / 2 + 12;
+  let southLimit = harborLimit;
+  let westLimit = -harborLimit;
+  const next = new THREE.Vector3(), delta = new THREE.Vector3();
 
-  const focus = (target: THREE.Vector3, zoom = 3.1, seconds = 1.15): void => {
+  const focus = (target: THREE.Vector3, zoom = 3.1, seconds = 1.15): Tween => {
+    westLimit = Math.min(-harborLimit, controls.target.x, target.x - 2);
+    southLimit = Math.max(harborLimit, controls.target.z, target.z + 3);
     tween = {
       t: 0,
       dur: seconds,
@@ -80,25 +95,48 @@ export const createCameraRig = (dom: HTMLElement, islandTiles: number): CameraRi
       fromZoom: camera.zoom,
       toZoom: zoom,
     };
+    return tween;
   };
 
-  const update = (dt: number): void => {
+  const currentView = (): CameraView => ({
+    target: controls.target.clone(), offset: camera.position.clone().sub(controls.target), zoom: camera.zoom,
+  });
+  // The view to come back to. While the camera is still gliding somewhere (Whole island, closing a follow or a
+  // game), that is where it is going, not the half-way frame it happens to be in: a game opened mid-glide must
+  // return to the wide view, not freeze at zoom 2.9. Following a walker has no fixed end, so it keeps the frame.
+  const captureView = (): CameraView => {
+    if (!tween || tween.tracking) return currentView();
+    return {
+      target: tween.toTarget.clone(),
+      offset: tween.orbit ? tween.orbit.to.clone() : camera.position.clone().sub(controls.target),
+      zoom: tween.toZoom,
+    };
+  };
+
+  const update = (dt: number, subject?: THREE.Vector3 | null): void => {
+    if (tween?.tracking && !subject) tween = null;
     if (tween) {
       tween.t = Math.min(1, tween.t + dt / tween.dur);
-      const k = easeInOut(tween.t);
-      const next = tween.fromTarget.clone().lerp(tween.toTarget, k);
-      const delta = next.clone().sub(controls.target);
-      controls.target.copy(next);
-      camera.position.add(delta);
+      const k = tween.tracking || tween.orbit ? 1 - (1 - tween.t) ** 3 : easeInOut(tween.t);
       // Zoom in log space so the move feels constant-speed.
       camera.zoom = Math.exp(Math.log(tween.fromZoom) + (Math.log(tween.toZoom) - Math.log(tween.fromZoom)) * k);
+      if (tween.tracking && subject) {
+        // Contract the original on-screen offset even as magnification grows and the subject walks.
+        next.subVectors(tween.fromTarget, tween.toTarget).multiplyScalar((1 - k) * tween.fromZoom / camera.zoom).add(subject);
+      } else next.lerpVectors(tween.fromTarget, tween.toTarget, k);
+      if (tween.orbit) camera.position.lerpVectors(tween.orbit.from, tween.orbit.to, k).add(next);
+      else camera.position.add(delta.subVectors(next, controls.target));
+      controls.target.copy(next);
       camera.updateProjectionMatrix();
       if (tween.t >= 1) tween = null;
+    } else if (subject) {
+      camera.position.add(delta.subVectors(subject, controls.target));
+      controls.target.copy(subject);
     }
     // Keep the view over the island.
     const t = controls.target;
-    const cx = THREE.MathUtils.clamp(t.x, -limit, limit);
-    const cz = THREE.MathUtils.clamp(t.z, -limit, limit);
+    const cx = THREE.MathUtils.clamp(t.x, westLimit, limit);
+    const cz = THREE.MathUtils.clamp(t.z, -limit, southLimit);
     if (cx !== t.x || cz !== t.z) {
       camera.position.x += cx - t.x;
       camera.position.z += cz - t.z;
@@ -111,7 +149,9 @@ export const createCameraRig = (dom: HTMLElement, islandTiles: number): CameraRi
   const cancel = (): void => {
     tween = null;
   };
-  dom.addEventListener('pointerdown', cancel);
+  // A tap on another walker must not snap the previous walker to center before release.
+  const onPointerDown = (): void => { if (!tween?.tracking) cancel(); };
+  dom.addEventListener('pointerdown', onPointerDown);
   dom.addEventListener('wheel', cancel, { passive: true });
 
   return {
@@ -120,6 +160,20 @@ export const createCameraRig = (dom: HTMLElement, islandTiles: number): CameraRi
     resize,
     update,
     focus,
+    track: (target, zoom) => { focus(target, zoom, .36).tracking = true; },
+    stopMove: cancel,
+    captureView,
+    restoreView: view => {
+      const current = currentView();
+      // Consume residual gesture damping so a twist just before closing cannot drift past the saved view.
+      const damping = controls.enableDamping;
+      controls.enableDamping = false;
+      controls.update(0);
+      controls.enableDamping = damping;
+      controls.target.copy(current.target);
+      camera.position.copy(current.offset).add(current.target);
+      focus(view.target, view.zoom, .42).orbit = { from: current.offset, to: view.offset };
+    },
     overview: (seconds = 1.2) => focus(home, 1, seconds),
     setCinematic: (on) => {
       controls.autoRotate = on;
@@ -129,7 +183,7 @@ export const createCameraRig = (dom: HTMLElement, islandTiles: number): CameraRi
     },
     isMoving: () => tween !== null,
     dispose: () => {
-      dom.removeEventListener('pointerdown', cancel);
+      dom.removeEventListener('pointerdown', onPointerDown);
       dom.removeEventListener('wheel', cancel);
       controls.dispose();
     },

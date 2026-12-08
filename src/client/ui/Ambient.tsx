@@ -39,13 +39,16 @@ export const Clock = () => {
     const id = window.setInterval(() => setHour(islandHour(Date.now())), 1000);
     return () => window.clearInterval(id);
   }, []);
-  const night = hour < 5.5 || hour >= 20;
+  // Light held at a time of day: the dial shows that time, not the island clock running underneath.
+  const held: Partial<Record<MoodName, number>> = { day: 12, golden: 17.6, dusk: 19.7 };
+  const shown = auto ? hour : held[mood] ?? hour;
+  const night = shown < 5.5 || shown >= 20;
   // The little sun (or moon) rides an arc across the dial.
-  const span = night ? ((hour + 24 - 20) % 24) / 9.5 : (hour - 5.5) / 14.5;
+  const span = night ? ((shown + 24 - 20) % 24) / 9.5 : (shown - 5.5) / 14.5;
   const x = 8 + span * 40;
   const y = 25 - Math.sin(Math.PI * span) * 17;
   // The sky behind it: dawn and evening are warm, midday is blue, night is deep.
-  const sky = night ? 'night' : hour < 7.75 || hour >= 17.25 ? 'warm' : 'day';
+  const sky = night ? 'night' : shown < 7.75 || shown >= 17.25 ? 'warm' : 'day';
   const a = useGame.getState();
   return (
     <div className={`clock${open ? ' is-open' : ''}`}>
@@ -154,6 +157,7 @@ export const GradeGauge = ({ place, ready = false }: { place: PlaceDTO; ready?: 
 export const PlaceLabels = ({ island, reached = [] }: { island: IslandDTO; reached?: readonly { id: string }[] }) => {
   const places = useGame((s) => s.economy?.places);
   const ranking = useGame(s => s.economy?.ranking);
+  const lit = useGame(s => s.spotlightLit);
   const podium = new Map(ranking?.slice(0, 3).map((row, i) => [row.userId, i + 1]));
   const me = useGame((s) => s.viewer?.userId ?? null);
   const root = useRef<HTMLDivElement>(null);
@@ -194,18 +198,25 @@ export const PlaceLabels = ({ island, reached = [] }: { island: IslandDTO; reach
       };
       // Reserve the small discs before expanding even the first name tag. A wide
       // winner's label must not cover the medal on the neighbouring roof.
+      const harborOverview = import.meta.env.MODE === 'harbor' && engine.getZoom() < 1.75;
+      // A phone screen cannot carry a name card on every roof: until the player zooms right in, only their own
+      // places, the day's winner and the places the selected building reaches keep a card. The rest of the
+      // island stays visible, residents stay tappable and their speech bubbles have room.
+      const crowdedPhone = innerWidth <= 600 && engine.getZoom() < 7;
       const projected = tags.map(({ tag, details, medal }) => {
         const id = tag.dataset.id ?? '';
         const pos = engine.screenAtTile(Number(tag.dataset.tx), Number(tag.dataset.tz), engine.heightOfObject(id) + 0.35);
         const anchor = pos && pos.x >= 0 && pos.x <= innerWidth && pos.y >= 0 && pos.y <= innerHeight ? pos : null;
         const reserved = anchor && medal ? fit(anchor, medal.offsetWidth, medal.offsetHeight, true) : undefined;
         if (reserved) occupied.push(reserved);
-        return { tag, anchor, reserved, width: details.offsetWidth, height: details.offsetHeight };
+        const keyTag = tag.dataset.rank === '1' || !!details.querySelector('.is-mine') || tag.hasAttribute('data-reached') || tag.hasAttribute('data-crown') || tag.hasAttribute('data-lit');
+        const showDetails = keyTag || (!harborOverview && !crowdedPhone && (!pickedId || innerWidth > 600));
+        return { tag, anchor, reserved, showDetails, width: details.offsetWidth, height: details.offsetHeight };
       });
       // All measurements are complete before changing the DOM. The expanded
       // tag and compact medal keep their intrinsic dimensions in both modes.
-      for (const { tag, anchor, reserved, width, height } of projected) {
-        const full = anchor && fit(anchor, width, height, false, reserved);
+      for (const { tag, anchor, reserved, width, height, showDetails } of projected) {
+        const full = showDetails && anchor && fit(anchor, width, height, false, reserved);
         const box = full || reserved;
         if (full && reserved) Object.assign(reserved, full);
         else if (full) occupied.push(full);
@@ -233,12 +244,16 @@ export const PlaceLabels = ({ island, reached = [] }: { island: IslandDTO; reach
         const rankLabel = rank ? t('place.ownerRank', { rank }) : undefined;
         const offer = p.offers[0];
         return (
-          <button key={p.objectId} type="button" className="place-tag" data-rank={rank} data-owned={owner ? '' : undefined} data-reached={reached.some(shop => shop.id === p.objectId) ? '' : undefined} data-id={p.objectId} data-tx={o.x} data-tz={o.z} data-testid="place-tag"
+          <button key={p.objectId} type="button" className="place-tag" data-rank={rank} data-owned={owner ? '' : undefined} data-reached={reached.some(shop => shop.id === p.objectId) ? '' : undefined} data-crown={p.crown?.length ? p.crown.join(' ') : undefined} data-lit={lit.includes(p.objectId) ? '' : undefined} data-id={p.objectId} data-tx={o.x} data-tz={o.z} data-testid="place-tag"
             onClick={() => { window.__engine?.focusObject(o.id); useGame.getState().select(o); }}>
             <span className="place-tag__details">
               <b>{p.label ?? p.name}</b>
               <span className="place-tag__byline">
                 {rank && <span className="place-tag__rank" role="img" aria-label={rankLabel} title={rankLabel}>#{rank}</span>}
+                {/* Run by an island champion: residents come to see it. */}
+                {p.crown?.length ? <span className="place-tag__crown" role="img" aria-label={t('crown.badge')} title={t('crown.badge')} data-testid="place-crown">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v3.5a5 5 0 0 1-10 0z M12 11.5V16M8.5 20h7l-.8-4h-5.4z" fill="currentColor" /><path d="M7 5H4.5a2.5 2.5 0 0 0 2.6 3.4M17 5h2.5a2.5 2.5 0 0 1-2.6 3.4" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+                </span> : null}
                 <u className={owner && owner === me ? 'is-mine' : ''} data-testid="place-owner">
                   {owner === null ? t('card.village') : owner && owner === me ? t('place.yours') : name ? `u/${name}` : t('card.otherPlayer')}
                 </u>

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GlowPart } from '../championGlow';
 import { getBuiltinAsset, type AssetDef } from '../../../shared/assets/catalog';
 import { withFloors } from '../../../shared/validation/business';
 import type { PlacedObject } from '../../../shared/world/islandGenerator';
@@ -6,6 +7,7 @@ import { buildAssetModel } from '../kit/assetModel';
 import type { KitModel } from '../kit/buildingKit';
 import { patchMaterial } from '../shader/common';
 import type { TerrainField } from '../terrain/terrainField';
+import { createSceneryFade } from './sceneryFade';
 
 /**
  * Renders every placed object. One InstancedMesh per asset (plus one for its
@@ -15,8 +17,7 @@ import type { TerrainField } from '../terrain/terrainField';
 
 export type ObjectRenderer = {
   group: THREE.Group;
-  /** 0 = day (glass looks cool and dark), 1 = night (windows and lamps glow). */
-  glow: { value: number };
+  updateCover: (subject: THREE.Vector3 | null, camera: THREE.OrthographicCamera, dt: number) => void;
   /** Nearest object under the ray. `all` also hits trees, props and decor. */
   pick: (raycaster: THREE.Raycaster, all?: boolean) => PlacedObject | null;
   /** Advances pop-in animations. Returns true while something is still animating. */
@@ -32,6 +33,8 @@ export type ObjectRenderer = {
   /** World-space water spouts. */
   sprayPoints: { at: THREE.Vector3; scale: number }[];
   heightOf: (id: string) => number;
+  /** The shape, placement and size of each of these objects, for drawing a glow over them. */
+  glowParts: (ids: readonly string[]) => GlowPart[];
   drawCalls: number;
   assetsChanged: () => boolean;
   dispose: () => void;
@@ -62,12 +65,19 @@ const OBJECT_BREATH = /* glsl */ `
 #endif
 `;
 
+// A negative tint reserves this instance for the translucent pass. Shadows and CPU picking use its real matrix.
+const FADED_INSTANCE = `
+#ifdef USE_INSTANCING_COLOR
+  if (instanceColor.r < 0.0) mvPosition = vec4(0.0, -1.0e7, 0.0, 1.0);
+#endif
+`;
+
 export const createObjectMaterial = (): THREE.MeshStandardMaterial =>
   patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), {
     key: 'object',
     vertexPars: 'varying float vSway;',
     vertexTransform: OBJECT_BREATH,
-    vertexWorld: OBJECT_WIND,
+    vertexWorld: OBJECT_WIND + FADED_INSTANCE,
     fragmentPars: 'varying float vSway;',
     fragmentColor: `{
   // Hand-painted unevenness: broad mottling everywhere, leafy speckle on foliage.
@@ -89,6 +99,7 @@ export const createGlowMaterial = (glow: { value: number }): THREE.MeshStandardM
   patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0 }), {
     key: 'glow',
     vertexTransform: OBJECT_BREATH,
+    vertexWorld: FADED_INSTANCE,
     uniforms: { uGlow: glow },
     fragmentPars: 'uniform float uGlow; vec3 gWarm;',
     fragmentColor: `{
@@ -101,7 +112,7 @@ export const createGlowMaterial = (glow: { value: number }): THREE.MeshStandardM
   });
 
 export const isViewTarget = (def: AssetDef): boolean =>
-  !!def.creatorId || def.category === 'building' || def.category === 'landmark' || def.prop === 'well';
+  !!def.creatorId || def.category === 'building' || def.category === 'landmark' || def.prop === 'well' || def.prop === 'pier';
 
 type Design = { def: AssetDef; signature: string; floors: Map<number, KitModel> };
 const designs = new Map<string, Design>();
@@ -157,10 +168,9 @@ const easeOutBack = (p: number): number => {
 const BOUNCE_SECONDS = 0.5;
 const VANISH_SECONDS = 0.34;
 
-export const buildObjects = (objects: PlacedObject[], field: TerrainField, spawned?: ReadonlySet<string>): ObjectRenderer => {
+export const buildObjects = (objects: PlacedObject[], field: TerrainField, spawned?: ReadonlySet<string>, glow = { value: 0 }): ObjectRenderer => {
   const group = new THREE.Group();
   group.name = 'objects';
-  const glow = { value: 0 };
   const objectMat = createObjectMaterial();
   const glowMat = createGlowMaterial(glow);
   const half = field.size / 2;
@@ -235,9 +245,10 @@ export const buildObjects = (objects: PlacedObject[], field: TerrainField, spawn
     }
   }
 
+  const fade = createSceneryFade(group, slots, glass => glass ? createGlowMaterial(glow) : createObjectMaterial());
   return {
     group,
-    glow,
+    updateCover: fade.update,
     drawCalls,
     assetsChanged: () => {
       for (const [id, design] of shownDesigns) if (designFor(id) !== design) return true;
@@ -346,7 +357,19 @@ export const buildObjects = (objects: PlacedObject[], field: TerrainField, spawn
     smokePoints,
     sprayPoints,
     heightOf: (id) => heights.get(id) ?? 1,
+    glowParts: (ids) => ids.flatMap(id => {
+      const slot = slots.get(id);
+      if (!slot) return [];
+      const geometry = slot.body.geometry;
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const box = geometry.boundingBox!;
+      const matrix = new THREE.Matrix4().compose(new THREE.Vector3(slot.x, slot.y, slot.z),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), slot.rot), new THREE.Vector3().setScalar(slot.scale));
+      const radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2 * slot.scale;
+      return [{ geometry, matrix, height: heights.get(id) ?? 1, radius }];
+    }),
     dispose: () => {
+      fade.dispose();
       for (const mesh of group.children) if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
       objectMat.dispose();
       glowMat.dispose();

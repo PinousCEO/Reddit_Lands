@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import type { IslandDTO } from '../../shared/api/contracts';
 import { num, t } from '../i18n';
 import type { MessageKey } from '../i18n/en';
@@ -9,7 +9,7 @@ import { islandNews } from './islandNews';
 import { Logo } from './Logo';
 import { SplashArt } from './SplashArt';
 
-const IslandCanvas = lazy(() => import('./IslandCanvas').then((m) => ({ default: m.IslandCanvas })));
+import { IslandEntry } from './IslandEntry';
 
 type Props = { mode: 'inline'; hud?: never } | { mode: 'expanded'; hud: ComponentType<{ island: IslandDTO }> };
 
@@ -119,12 +119,8 @@ export const App = ({ mode, hud: Hud }: Props) => {
       </> : feedback}
     </Cover>;
   } else {
-    // The expanded WebView is a new document, including when opened from the cover.
-    const arrival = <div className="island-arrival" role={failed ? 'alert' : 'status'}>{feedback}</div>;
-    content = island && !failed ? <Suspense fallback={arrival}>
-      <IslandCanvas island={island} interactive />
-      <Hud island={island} />
-    </Suspense> : arrival;
+    content = failed ? <div className="island-arrival" role="alert">{feedback}</div>
+      : <IslandEntry island={island} hud={Hud} />;
   }
   return <main className={`app app--${mode}`} data-load={load}>{content}</main>;
 };

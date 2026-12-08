@@ -1,5 +1,5 @@
 import type { BusinessDTO, IslandDTO } from '../../shared/api/contracts';
-import { getBuiltinAsset } from '../../shared/assets/catalog';
+import { getBuiltinAsset, isBuiltinAsset } from '../../shared/assets/catalog';
 import { isMuseumDesign } from '../../shared/assets/purpose';
 import {
   RULES_VERSION,
@@ -187,15 +187,30 @@ const museumProposal = (asset: BusinessSnapshot['asset'], raw: unknown): unknown
 export const needsMuseumAdmission = (asset: BusinessSnapshot['asset'], record: BusinessRecord | null | undefined, formerlyNonCommercial: boolean): boolean =>
   isMuseumDesign(asset) && !record?.museumEntryPlanned && (formerlyNonCommercial || !record?.report.approved.some(o => o.mode === 'admission'));
 
+/** The founding homes: people live in them, nobody runs them as a shop. */
+const HOMES = new Set(['builtin:cottage', 'builtin:townhouse']);
+
 /**
- * A building made from a description is a place of business from the day it stands: the Studio says so when it
- * is delivered. Saving opens it, but that one attempt can fail or be skipped (the model was unreachable, the design
- * was issued under an older classification). Settlement therefore opens any that still has no license at all.
- * Something its owner has set up, even as a plain landmark, has a license and is left alone.
+ * What a building is for, in words the interpreter reads, without asking its owner: the description a Studio design
+ * was made from, or a catalog building's own name ("Seaside Cafe", "Bakery", "Market Stall"). Homes, schools and other
+ * community buildings, and landmarks, are not shops and have none.
+ */
+export const openingDescription = (asset: BusinessSnapshot['asset']): string | null => {
+  if (asset.community || (asset.category !== 'building' && asset.category !== 'landmark')) return null;
+  if (asset.creatorId) return asset.prompt || null;
+  return isBuiltinAsset(asset.id) && asset.category === 'building' && !HOMES.has(asset.id) ? asset.name : null;
+};
+
+/**
+ * A building is a place of business from the day it stands: the game infers what it does and opens it, nobody has
+ * to describe it first. Saving opens it, but that one attempt can fail or be skipped (the model was unreachable, the
+ * design was issued under an older classification, a catalog building bought before this rule). Settlement therefore
+ * opens any that still has no license at all. Something its owner has set up, even as a plain landmark, has a license
+ * and is left alone.
  */
 export const needsOpening = (asset: BusinessSnapshot['asset'], record: BusinessRecord | null | undefined, formerlyNonCommercial: boolean): boolean =>
   needsMuseumAdmission(asset, record, formerlyNonCommercial) || misnamed(asset, record) ||
-  (!record && !!asset.creatorId && !!asset.prompt && !asset.community && asset.category === 'building');
+  (!record && asset.category === 'building' && !!openingDescription(asset));
 
 /** For a few hours the keyword rules named what a place sells after its shape ("모양 리조트" for a ship-shaped
  * resort). Such a license is issued once more, under the design's name. Staff and stock are kept; the renamed offer starts at its usual price. */
@@ -267,8 +282,10 @@ export async function openMuseumAdmission(kv: KeyValueStore, island: IslandDTO, 
   const ownerId = businessOwnerId(object, record?.operatorId, island.claims ?? []);
   if (!ownerId) return;
   const museum = isMuseumDesign(snapshot.asset);
-  // Without a license the description the design was made from says what it sells, read by the keyword rules.
-  const described = (record && !misnamed(snapshot.asset, record)) || !snapshot.asset.prompt ? null : machineProposal(snapshot.asset, await mockInterpreter.interpret(snapshot.asset.prompt, snapshot));
+  // Without a license the description the design was made from (or a catalog building's name) says what it sells,
+  // read by the keyword rules.
+  const inferred = openingDescription(snapshot.asset);
+  const described = (record && !misnamed(snapshot.asset, record)) || !inferred ? null : machineProposal(snapshot.asset, await mockInterpreter.interpret(inferred, snapshot));
   // It is known by the name its design was given, not by the kind of thing it sells.
   const named = described && typeof described === 'object' ? { ...described, label: snapshot.asset.name } : described;
   const proposal = museumProposal(snapshot.asset, named ?? record?.proposal ?? { label: record?.report.label, offers: record?.report.approved ?? [] });
@@ -276,8 +293,9 @@ export async function openMuseumAdmission(kv: KeyValueStore, island: IslandDTO, 
   const interpreter = record?.interpreter ?? (museum ? 'museum admission' : mockInterpreter.name);
   const report = compileBusiness({ ...snapshot, facilities }, proposal, interpreter, record?.report.approved);
   await store(kv, island.id, {
-    ...record, objectId: object.id, operatorId: ownerId, operatorName: record?.operatorId === ownerId ? record.operatorName : object.ownerName ?? ownerId,
-    description: record?.description || snapshot.asset.prompt || snapshot.asset.name,
+    ...record, objectId: object.id, operatorId: ownerId, operatorName: record?.operatorId === ownerId ? record.operatorName
+      : object.ownerName ?? island.claims?.find(claim => claim.owner === ownerId)?.ownerName ?? ownerId,
+    description: record?.description || inferred || snapshot.asset.name,
     proposal, facilities, interpreter, report, ...(museum ? { museumEntryPlanned: true as const } : {}),
     ...(report.approved.length && record?.openedAt === undefined ? { openedAt: now } : {}),
   });

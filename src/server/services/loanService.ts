@@ -15,7 +15,7 @@ import { getOrCreateWallet, walletKey } from './walletService';
 export const LOAN = { limit: 5000, step: 500, interestPercentPerDay: 3, withheldPercent: 30 } as const;
 
 const DAY_MS = 86_400_000;
-type Stored = { principal: number; day: number };
+type Stored = { principal: number; day: number; carry?: number };
 
 const fail = (code: ServiceError['code'], message: string): ServiceError => ({ ok: false, code, message });
 const dayOf = (now: number): number => Math.floor(now / DAY_MS);
@@ -24,7 +24,7 @@ const read = async (kv: KeyValueStore, userId: string): Promise<Stored | null> =
   const raw = await kv.get(`loan:${userId}`);
   try {
     const v = JSON.parse(raw ?? 'null') as Partial<Stored> | null;
-    return v && Number.isSafeInteger(v.principal) && Number.isSafeInteger(v.day) && (v.principal as number) > 0 ? { principal: v.principal as number, day: v.day as number } : null;
+    return v && Number.isSafeInteger(v.principal) && Number.isSafeInteger(v.day) && (v.principal as number) > 0 ? { principal: v.principal as number, day: v.day as number, carry: v.carry && Number.isInteger(v.carry) && v.carry>0 && v.carry<100 ? v.carry : 0 } : null;
   } catch {
     return null;
   }
@@ -36,7 +36,10 @@ const owedOf = (loan: Stored | null, now: number): number => (loan ? Math.ceil(l
 const writeWithWallet = async (kv: KeyValueStore, userId: string, owed: number, now: number, before: WalletDTO, after: WalletDTO): Promise<void> => {
   const debt = `loan:${userId}`, purse = walletKey(userId);
   const writes: Record<string, string> = { [purse]: JSON.stringify(after) };
-  if (owed > 0) writes[debt] = JSON.stringify({ principal: owed, day: dayOf(now) });
+  if (owed > 0) {
+    const carry = (await read(kv,userId))?.carry;
+    writes[debt] = JSON.stringify({ principal:owed, day:dayOf(now), ...(carry ? {carry} : {}) });
+  }
   if (!await kv.compareAndSet({ [purse]: JSON.stringify(before) }, writes, owed > 0 ? [] : [debt]))
     throw new Error('Wallet changed during loan payment');
 };
@@ -77,9 +80,11 @@ export const repayLoan = async (kv: KeyValueStore, userId: string, input: { amou
 /** Called under the wallet lock, included in the same commit as the payout. */
 export const incomeWithholding = async (kv: KeyValueStore, userId: string, income: number, now: number) => {
   const loan = await read(kv, userId);
-  if (loan && loan.day > dayOf(now)) return { kept: 0, next: null };
+  if (!loan || income <= 0 || loan.day > dayOf(now)) return { kept: 0, next: null };
   const owed = owedOf(loan, now);
-  const kept = Math.min(owed, Math.floor(Math.max(0, income) * LOAN.withheldPercent / 100));
+  const percentCoins = income * LOAN.withheldPercent + (loan.carry ?? 0);
+  const kept = Math.min(owed,Math.floor(percentCoins/100));
+  const carry = percentCoins % 100;
   const remainder = owed - kept;
-  return { kept, next: remainder ? JSON.stringify({ principal: remainder, day: dayOf(now) }) : null };
+  return { kept, next: remainder ? JSON.stringify({ principal: remainder, day: dayOf(now), ...(carry ? {carry} : {}) }) : null };
 };

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { onIslandFrame } from '../frame';
+import type { Character } from '../render/kit/chibiKit';
 import type { PlaceDTO } from '../../shared/api/contracts';
 import { getBuiltinAsset } from '../../shared/assets/catalog';
-import { visitLine } from '../../shared/economy/chatter';
+import { crownLine, visitLine } from '../../shared/economy/chatter';
 import { dayOf, sliceOf } from '../../shared/economy/sim';
 import { num, t } from '../i18n';
 import type { MessageKey } from '../i18n/en';
@@ -11,6 +13,8 @@ import { IconX } from './icons';
 import { Thumb } from './Market';
 
 const signed = (n: number): string => (n > 0 ? `+${num(n)}` : num(n));
+
+const tradingPlace = (p: PlaceDTO) => p.licensed || !!p.coastalBusiness;
 
 const Row = ({ p, mine, assetId }: { p: PlaceDTO; mine: boolean; assetId?: string }) => (
   <button
@@ -29,7 +33,7 @@ const Row = ({ p, mine, assetId }: { p: PlaceDTO; mine: boolean; assetId?: strin
         {p.name}
         {p.isNew && <span className="lg-new">{t('ledger.new')}</span>}
       </strong>
-      <em>{p.community && !p.licensed ? t('ledger.community', { kind: t(`community.name.${p.community}` as MessageKey), n: p.residents }) : p.licensed ? (p.operatorName ? `u/${p.operatorName}` : t(p.operatorId ? 'card.otherPlayer' : 'card.village')) : t(assetId && getBuiltinAsset(assetId)?.category === 'building' ? 'ledger.unopened' : 'ledger.landmark', { n: p.attraction })}</em>
+      <em>{p.community && !p.licensed ? t('ledger.community', { kind: t(`community.name.${p.community}` as MessageKey), n: p.residents }) : tradingPlace(p) ? (p.operatorName ? `u/${p.operatorName}` : t(p.operatorId ? 'card.otherPlayer' : 'card.village')) : t(assetId && getBuiltinAsset(assetId)?.category === 'building' ? 'ledger.unopened' : 'ledger.landmark', { n: p.attraction })}</em>
       {p.fame > 0 && <em className="lg-fame" data-testid={`ledger-fame-${p.objectId}`}>{t('ledger.fame', { n: p.fame })}</em>}
       {mine && (
         <em className="lg-flow" data-testid={`ledger-flow-${p.objectId}`}>
@@ -43,7 +47,7 @@ const Row = ({ p, mine, assetId }: { p: PlaceDTO; mine: boolean; assetId?: strin
     </span>
     <span className="lg-row__num">
       <b className={p.netToday < 0 ? 'is-neg' : ''}>
-        {p.licensed ? (
+        {tradingPlace(p) ? (
           <>
             <i className="coin" aria-hidden />
             {signed(p.netToday)}
@@ -72,14 +76,15 @@ export const Ledger = () => {
   // Every row shows the building itself, not only its name.
   const assetOf = new Map((objects ?? []).map((o) => [o.id, o.assetId]));
   const close = (): void => useGame.getState().closeLedger();
-  const mine = eco.places.filter((p) => me !== null && p.operatorId === me && p.licensed);
+  const mine = eco.places.filter((p) => me !== null && p.operatorId === me && tradingPlace(p));
   const others = eco.places.filter((p) => !mine.includes(p)).sort((a, b) => b.visitorsToday - a.visitorsToday);
-  const visitors = eco.places.reduce((s, p) => s + p.visitorsToday, 0);
+  // The island's visits are every place's whole day; a row shows its current operator's share (like its money).
+  const visitors = eco.places.reduce((s, p) => s + p.placeVisitorsToday, 0);
   const books = me ? eco.ownerNet[me] : undefined;
   const myToday = books?.today ?? 0;
   const myYesterday = books?.yesterday ?? null;
   const neighbors = new Map<string, number>();
-  for (const p of eco.places) if (p.operatorName && p.licensed) neighbors.set(p.operatorName, (neighbors.get(p.operatorName) ?? 0) + 1);
+  for (const p of eco.places) if (p.operatorName && tradingPlace(p)) neighbors.set(p.operatorName, (neighbors.get(p.operatorName) ?? 0) + 1);
 
   return (
     <div className="mk-veil" onClick={close}>
@@ -138,13 +143,17 @@ export const Ledger = () => {
               <ol className="lg-rank">
                 {eco.ranking.map((r, i) => (
                   <li key={r.userId} className={r.userId === me ? 'is-mine' : ''} data-testid={`rank-${i + 1}`}>
-                    <span className="lg-rank__pos">{i + 1}</span>
-                    <strong>u/{r.name}</strong>
-                    <em>{tr(r.places === 1 ? 'ledger.rankRow1' : 'ledger.rankRow', { places: r.places, total: r.total })}</em>
-                    <b>
-                      <i className="coin coin--text" aria-hidden />
-                      {signed(r.today)}
-                    </b>
+                    {/* Tap a row: that operator's places light up on the island. */}
+                    <button type="button" className="lg-rank__row" onClick={() => useGame.getState().showSpotlight({ kind: 'rank', rank: i + 1 })}
+                      title={t('spot.owner.show')} data-testid={`rank-show-${i + 1}`}>
+                      <span className="lg-rank__pos">{i + 1}</span>
+                      <strong>u/{r.name}</strong>
+                      <em>{tr(r.places === 1 ? 'ledger.rankRow1' : 'ledger.rankRow', { places: r.places, total: r.total })}</em>
+                      <b>
+                        <i className="coin coin--text" aria-hidden />
+                        {signed(r.today)}
+                      </b>
+                    </button>
                   </li>
                 ))}
               </ol>
@@ -190,18 +199,42 @@ export const Ledger = () => {
 
 type Pop = { id: number; x: number; y: number; text: string };
 
-/** Coins that float up from a place whenever the simulation reports a real sale there. */
-export const CoinPops = () => {
+type Heart = { seq: number; resident: number; shop: string };
+
+function ShopHeart({ trip, muted, onEnd }: { trip: Heart; muted: boolean; onEnd: () => void }) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  useEffect(() => onIslandFrame(() => {
+    const el = anchor.current;
+    const engine = window.__engine;
+    if (!engine || !el) return;
+    const person = engine.residentAt(trip.resident);
+    const point = person?.visible && person.goal === trip.shop && person.mode === 'walk'
+      ? engine.screenAtTile(person.x, person.z, .62) : null;
+    el.style.visibility = point ? 'visible' : 'hidden';
+    if (point) el.style.transform = `translate(${point.x}px, ${point.y}px)`;
+  }), [trip]);
+  return <span ref={anchor} className="shop-heart" data-testid="shop-heart" data-resident={trip.resident}
+    data-shop={trip.shop} style={{ opacity: muted ? 0 : undefined }}>
+    <svg viewBox="0 0 20 19" onAnimationEnd={onEnd} aria-hidden="true">
+      <path d="M10 16.6C8.6 15.7 2 11.1 2 6.7 2 2.6 7 1.2 10 5c3-3.8 8-2.4 8 1.7 0 4.4-6.6 9-8 9.9Z" />
+    </svg>
+  </span>;
+}
+
+/** Actual trips cue a regular's heart on departure and a sale's coins on arrival. */
+export const VisitEffects = ({ following }: { following: Character | null }) => {
   const recent = useGame((s) => s.economy?.recent);
   const islandId = useGame((s) => s.island?.id);
   const lifetime = useRef(0);
   const seen = useRef<number | null>(null);
   const [pops, setPops] = useState<Pop[]>([]);
+  const [hearts, setHearts] = useState<Heart[]>([]);
   const activeTimers = useRef(new Set<number>());
   useEffect(() => {
     const timers = activeTimers.current;
     seen.current = null;
     setPops([]);
+    setHearts([]);
     return () => {
       lifetime.current++;
       for (const timer of timers) window.clearTimeout(timer);
@@ -230,13 +263,13 @@ export const CoinPops = () => {
         const g = useGame.getState();
         const place = g.economy?.places.find(p => p.objectId === v.objectId);
         const people = engine.residentsSnapshot();
-        if (v.reason && people.length && place?.licensed) {
-          g.sayBuyer(v.resident % people.length, visitLine(v.reason, place.label ?? place.name, null, 0, undefined, v.seq),
+        if (v.reason && people[v.resident]?.visible && place?.licensed) {
+          g.sayBuyer(v.resident, visitLine(v.reason, place.label ?? place.name, null, 0, undefined, v.seq),
             place.operatorId !== null && place.operatorId === g.viewer?.userId);
         }
         return;
       }
-      if (v.offer === null && !v.reason) {
+      if (v.offer === null && !v.reason && !v.likesShop) {
         engine.sendVisitor(v.resident, v.objectId);
         return;
       }
@@ -247,7 +280,7 @@ export const CoinPops = () => {
       let fallback: number | undefined;
       const initial = useGame.getState();
       const owner = initial.economy?.places.find(p => p.objectId === v.objectId)?.operatorId;
-      const mySale = !!owner && owner === initial.viewer?.userId;
+      const myShop = !!owner && owner === initial.viewer?.userId;
       const showIncome = (): void => {
         if (fallback !== undefined) {
           window.clearTimeout(fallback);
@@ -258,7 +291,7 @@ export const CoinPops = () => {
         incomeShown = true;
         let pos = engine.screenPositionOf(v.objectId);
         if (pos) pos = { x: pos.x, y: pos.y - 30 };
-        else if (mySale) {
+        else if (myShop) {
           const purse = document.querySelector('.purse')?.getBoundingClientRect();
           if (purse) pos = { x: purse.left + purse.width / 2, y: purse.bottom + 16 };
         }
@@ -273,10 +306,16 @@ export const CoinPops = () => {
         const place = g.economy?.places.find(p => p.objectId === v.objectId);
         if (!at || !place?.licensed) return;
         const other = v.skippedId && g.economy?.places.find(p => p.objectId === v.skippedId);
-        g.sayBuyer(speaker, visitLine(v.reason ?? (v.offer ? 'bought' : 'otherNeed'), place.label ?? place.name,
+        // At a champion's place some buyers say why they came.
+        const crown = place.crown?.length && v.offer && v.seq % 3 === 0 ? g.economy?.champions?.find(c => c.game === place.crown![0]) : undefined;
+        g.sayBuyer(speaker, crown ? crownLine(crown, place.label ?? place.name, v.seq, true) : visitLine(v.reason ?? (v.offer ? 'bought' : 'otherNeed'), place.label ?? place.name,
           v.offer, v.price, other ? other.label ?? other.name : undefined, v.seq),
           place.operatorId !== null && place.operatorId === g.viewer?.userId, v.offer !== null ? at : undefined);
       });
+      if (actor !== null && v.likesShop && myShop) {
+        const trip = { seq: v.seq, resident: actor, shop: v.objectId };
+        setHearts(all => [...all, trip]);
+      }
       if (actor === null) showIncome();
       else if (v.price > 0) {
         fallback = window.setTimeout(showIncome, 16_000);
@@ -287,6 +326,9 @@ export const CoinPops = () => {
 
   return (
     <div className="pops" aria-hidden>
+      {hearts.map(trip => <ShopHeart key={trip.seq} trip={trip}
+        muted={!!following && (following.role !== 'resident' || following.id !== trip.resident)}
+        onEnd={() => setHearts(all => all.filter(h => h.seq !== trip.seq))} />)}
       {pops.map((p) => (
         <span key={p.id} className="pop" style={{ left: p.x, top: p.y }} data-testid="coin-pop"
           onAnimationEnd={() => setPops(all => all.filter(other => other.id !== p.id))}>

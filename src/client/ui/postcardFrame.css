@@ -1,0 +1,241 @@
+/* A photo frame seen up close: the same sea-teal frame, gilded lip and cream mat as the easel on the island. */
+.frame-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: calc(16px + var(--safe-t, 0px)) 14px calc(16px + var(--safe-b, 0px));
+  background: radial-gradient(ellipse at 50% 42%, rgba(29, 64, 62, 0.42), rgba(18, 38, 37, 0.72));
+  backdrop-filter: blur(2.5px);
+  animation: frame-veil-in 220ms ease-out both;
+}
+@keyframes frame-veil-in {
+  from { opacity: 0; }
+}
+
+.frame-sheet {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(540px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: #2d4642;
+  font-family: var(--body);
+}
+
+.frame-sheet__close {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fff6df;
+  border: 1px solid #c9b78e;
+  box-shadow: 0 3px 0 rgba(141, 120, 95, 0.22);
+  cursor: pointer;
+}
+.frame-sheet__close svg { width: 18px; height: 18px; }
+.frame-sheet__close:focus-visible,
+.frame-sheet button:focus-visible { outline: 3px solid #dc744e; outline-offset: 3px; }
+
+/* The frame hangs in from above and settles. */
+.frame-sheet__frame {
+  position: relative;
+  margin: 26px 0 0;
+  width: min(480px, calc(100% - 20px));
+  padding: 14px;
+  background: linear-gradient(160deg, #3a7f82, #2a6467 58%, #245a5c);
+  border-radius: 7px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.18),
+    0 22px 40px -18px rgba(8, 22, 21, 0.85),
+    0 4px 8px rgba(8, 22, 21, 0.3);
+  rotate: -1.2deg;
+  animation: frame-hang 620ms cubic-bezier(0.2, 1.35, 0.32, 1) both;
+}
+@keyframes frame-hang {
+  from { opacity: 0; translate: 0 -38px; rotate: -6deg; }
+  to { opacity: 1; translate: 0 0; rotate: -1.2deg; }
+}
+.frame-sheet__mat {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 2;
+  padding: clamp(10px, 4.5%, 22px);
+  background: #fbf2e0;
+  box-shadow: 0 0 0 3px #d9b06a, inset 0 2px 5px rgba(120, 92, 50, 0.22);
+}
+.frame-sheet__mat img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  box-shadow: 0 1px 3px rgba(60, 44, 24, 0.35);
+  animation: frame-print 380ms ease-out both;
+}
+@keyframes frame-print {
+  from { opacity: 0; scale: 0.97; }
+}
+.frame-sheet__frame.is-preview .frame-sheet__mat img { outline: 2px dashed rgba(217, 176, 106, 0.9); outline-offset: 5px; }
+.frame-sheet__empty {
+  margin: 0;
+  max-width: 24ch;
+  text-align: center;
+  font: italic 600 15px/1.35 'Fraunces Variable', Georgia, serif;
+  color: #8a7461;
+}
+
+/* An engraved brass plate under the print. */
+.frame-sheet__plaque {
+  position: relative;
+  margin: 12px auto 0;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 22px 6px;
+  font: 650 13px/1.2 'Fraunces Variable', Georgia, serif;
+  letter-spacing: 0.02em;
+  color: #4a3414;
+  overflow-wrap: anywhere;
+  text-align: center;
+  background: linear-gradient(180deg, #f0d48e, #d4a853 55%, #c39441);
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgba(255, 249, 220, 0.8), 0 2px 3px rgba(20, 30, 28, 0.35);
+}
+.frame-sheet__plaque::before,
+.frame-sheet__plaque::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff1c4, #8d6a2c 70%);
+}
+.frame-sheet__plaque::before { left: 7px; }
+.frame-sheet__plaque::after { right: 7px; }
+
+/* The owner's prints sit on a wooden shelf below the frame. */
+.frame-sheet__shelf {
+  width: min(480px, calc(100% - 20px));
+  padding: 12px 14px 14px;
+  background: #fff6df;
+  border: 1px solid #c9b78e;
+  border-bottom: 6px solid #b9906a;
+  border-radius: 8px 8px 4px 4px;
+  box-shadow: 0 10px 22px -12px rgba(10, 26, 24, 0.7);
+  animation: frame-shelf 460ms 120ms cubic-bezier(0.2, 1.2, 0.35, 1) both;
+}
+@keyframes frame-shelf {
+  from { opacity: 0; translate: 0 18px; }
+}
+.frame-sheet__shelf h3 {
+  margin: 0 0 8px;
+  font: 650 12px/1.2 var(--body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b6a52;
+}
+.frame-sheet__shelf p { margin: 4px 0 8px; font-size: 14px; }
+.frame-sheet__strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 96px;
+  justify-content: start;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 8px 4px 8px;
+  scroll-snap-type: x mandatory;
+}
+.frame-sheet__strip button {
+  padding: 3px;
+  border: 0;
+  background: #fbf2e0;
+  border-radius: 3px;
+  box-shadow: 0 1px 3px rgba(60, 44, 24, 0.3);
+  cursor: pointer;
+  scroll-snap-align: start;
+  rotate: var(--tilt, 0deg);
+  transition: translate 160ms ease, box-shadow 160ms ease;
+}
+.frame-sheet__strip button:nth-child(odd) { --tilt: -1.5deg; }
+.frame-sheet__strip button:nth-child(even) { --tilt: 1.2deg; }
+.frame-sheet__strip button img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; }
+.frame-sheet__strip button[aria-pressed='true'] {
+  translate: 0 -4px;
+  box-shadow: 0 0 0 3px #2f6f73, 0 6px 10px rgba(30, 50, 48, 0.35);
+}
+.frame-sheet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.frame-sheet__actions button {
+  min-height: 44px;
+  padding: 8px 16px;
+  font: 650 14px/1 var(--body);
+  color: #304c43;
+  background: #f5e8c9;
+  border: 1px solid #b9ad89;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.frame-sheet__actions .frame-sheet__primary { color: #fff6dd; background: #2f6f73; border-color: #245a5c; }
+.frame-sheet__actions button:disabled { opacity: 0.55; cursor: default; }
+.frame-sheet__note {
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 14px;
+  color: #fff6df;
+  text-align: center;
+}
+
+@media (max-width: 460px) {
+  .frame-sheet__frame { padding: 10px; }
+  .frame-sheet__strip { grid-auto-columns: 80px; }
+}
+/* A landscape phone: the frame on the left, the album shelf beside it on the right, and the close
+   button at the top corner. Everything fits in the short screen, so nothing scrolls out of reach. */
+@media (max-height: 520px) and (min-width: 580px) {
+  .frame-veil { padding: calc(10px + var(--safe-t, 0px)) 14px calc(10px + var(--safe-b, 0px)); }
+  .frame-sheet {
+    align-items: center;
+    column-gap: 18px;
+    row-gap: 8px;
+    width: auto;
+    max-width: 100%;
+    /* Room for the tilted frame's corners, so the sheet itself never scrolls. */
+    padding: 8px 52px;
+    box-sizing: border-box;
+  }
+  .frame-sheet:has(> .frame-sheet__shelf) {
+    grid-template-columns: auto minmax(0, 300px);
+    padding-left: 4px;
+  }
+  .frame-sheet__close { top: 0; right: 0; }
+  .frame-sheet__frame {
+    margin: 0;
+    padding: 10px;
+    width: min(calc((100dvh - 106px) * 1.5), 52vw);
+  }
+  .frame-sheet:has(> .frame-sheet__shelf) .frame-sheet__frame { grid-row: 1 / span 2; }
+  .frame-sheet__plaque { margin-top: 8px; }
+  /* A long album scrolls sideways inside the shelf instead of widening it. */
+  .frame-sheet__shelf { justify-self: stretch; width: auto; min-width: 0; box-sizing: border-box; }
+  .frame-sheet__strip { grid-auto-columns: 84px; }
+  .frame-sheet:has(> .frame-sheet__shelf) .frame-sheet__note { grid-column: 2; align-self: start; padding: 2px 0; text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .frame-veil, .frame-sheet__frame, .frame-sheet__shelf, .frame-sheet__mat img { animation: none; }
+}

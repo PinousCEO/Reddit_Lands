@@ -55,6 +55,7 @@ export const canPlace = (state: EditState, def: AssetDef, rect: Rect, ignoreId?:
   if (rect.x0 < EDIT_MARGIN || rect.y0 < EDIT_MARGIN || rect.x0 + rect.w > grid.width - EDIT_MARGIN || rect.y0 + rect.d > grid.height - EDIT_MARGIN) {
     return { ok: false, reason: 'bounds' };
   }
+  if (grid.fishingCourt && overlaps(rect, grid.fishingCourt)) return { ok: false, reason: 'occupied' };
   const sea = seaTilesIn(grid, rect);
   if (def.onWater) {
     if (sea < minimumSea(rect)) return { ok: false, reason: 'needs_water' };
@@ -173,6 +174,7 @@ export const paintTiles = (state: EditState, tiles: readonly [number, number][],
   let fillsWater = false;
   for (const [x, y] of tiles) {
     if (x < EDIT_MARGIN || y < EDIT_MARGIN || x >= grid.width - EDIT_MARGIN || y >= grid.height - EDIT_MARGIN) continue;
+    if (grid.fishingCourt && overlaps({x0:x,y0:y,w:1,d:1},grid.fishingCourt)) continue;
     const k = y * grid.width + x;
     if (grid.tiles[k] === type) continue;
     pending.add(k);
@@ -233,9 +235,15 @@ export const builtValue = (objects: readonly PlacedObject[], creatorId?: string 
   return sum;
 };
 
-/** Coins owed for going from one state to another. Removing things never pays out. */
-export const editCost = (before: readonly PlacedObject[], after: readonly PlacedObject[], creatorId?: string | null): number =>
-  Math.max(0, builtValue(after, creatorId) - builtValue(before, creatorId));
+/**
+ * Coins owed for going from one state to another: the price of everything new in it. Moving or turning a piece costs
+ * nothing. Removing things never pays out, and does not pay for something else either: knocking down a cafe (or a
+ * village tree) in the same save as building a bakery leaves the bakery at its full price.
+ */
+export const editCost = (before: readonly PlacedObject[], after: readonly PlacedObject[], creatorId?: string | null): number => {
+  const standing = new Set(before.map((o) => `${o.id}\u0000${o.assetId}`));
+  return builtValue(after.filter((o) => !standing.has(`${o.id}\u0000${o.assetId}`)), creatorId);
+};
 
 const sameObject = (a: PlacedObject, b: PlacedObject): boolean =>
   a.assetId === b.assetId && a.x === b.x && a.z === b.z && a.rot === b.rot && a.scale === b.scale;
@@ -249,6 +257,9 @@ export const validateEdit = (before: EditState, after: EditState): string[] => {
   const errors: string[] = [];
   const { grid } = after;
   if (grid.width !== before.grid.width || grid.height !== before.grid.height) return ['grid size changed'];
+  const court=before.grid.fishingCourt;
+  if(court) for(let y=court.y0;y<court.y0+court.d;y++) for(let x=court.x0;x<court.x0+court.w;x++)
+    if(getTile(before.grid,x,y)!==getTile(grid,x,y))return ['the fishing landmark is public waterfront'];
   for (let m = 0; m < EDIT_MARGIN; m++) {
     for (let x = 0; x < grid.width; x++)
       if (getTile(grid, x, m) !== Terrain.Sea || getTile(grid, x, grid.height - 1 - m) !== Terrain.Sea) return ['the edge of the area must stay sea'];
@@ -304,6 +315,13 @@ const LOT_PROBE: AssetDef = { id: 'lot', name: 'lot', category: 'building', foot
 const BERTH_PROBE: AssetDef = { ...LOT_PROBE, onWater: true };
 
 export const isWaterLot = (grid: TerrainGrid, rect: Rect): boolean => seaTilesIn(grid, rect) >= minimumSea(rect);
+
+/** The ground a design needs: water designs at least half their tiles in the sea (the rest may be shore), land designs none. */
+export const tileNeeds = (def: AssetDef): { sea: number; land: number } => {
+  const tiles = def.footprint[0] * def.footprint[1];
+  const sea = def.onWater ? minimumSea({ x0: 0, y0: 0, w: def.footprint[0], d: def.footprint[1] }) : 0;
+  return { sea, land: tiles - sea };
+};
 
 /** Can something be built on this rectangle of tiles? (Trees in the way are fine; they get cleared.) */
 export const canUseLot = (state: EditState, rect: Rect): boolean =>

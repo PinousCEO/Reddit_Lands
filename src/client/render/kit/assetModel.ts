@@ -31,6 +31,7 @@ export function buildAssetModel(def: AssetDef, budget?: VertexBudget): KitModel 
     model.body.scale(scale, scale, scale);
     model.glow?.scale(scale, scale, scale);
     model.height *= scale;
+    model.fitScale = scale;
     for (const source of model.smoke ?? []) source.multiplyScalar(scale);
     for (const source of model.spray ?? []) source.multiplyScalar(scale);
   }

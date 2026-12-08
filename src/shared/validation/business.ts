@@ -61,19 +61,19 @@ type OfferRule = {
 };
 
 export const OFFER_RULES: Record<OfferKind, OfferRule> = {
-  meal: { mode: 'product', requires: { kitchen: 2, seating: 1 }, satisfies: { hunger: 0.8, social: 0.2 }, minArea: 1.5, words: ['meal', 'food', 'restaurant', 'pasta', 'pizza', 'noodle', 'burger', 'lunch', 'dinner', 'soup', 'sandwich', 'steak', 'sushi', '식사', '음식', '레스토랑'] },
-  drink: { mode: 'product', requires: { kitchen: 1 }, satisfies: { thirst: 0.7, rest: 0.15 }, minArea: 0.8, words: ['coffee', 'latte', 'tea', 'drink', 'juice', 'lemonade', 'smoothie', 'cafe', 'milk', 'cocoa', '커피', '라떼', '음료', '카페'] },
-  dessert: { mode: 'product', requires: { kitchen: 1 }, satisfies: { hunger: 0.45, luxury: 0.3 }, minArea: 0.8, words: ['cake', 'dessert', 'cookie', 'bread', 'bakery', 'pastry', 'ice cream', 'donut', 'pie', 'candy', '케이크', '디저트', '빵'] },
-  goods: { mode: 'product', requires: { counter: 1 }, satisfies: { luxury: 0.5, art: 0.2, fun: 0.15 }, minArea: 0.4, words: ['souvenir', 'gift', 'shop', 'goods', 'merchandise', '상품', 'flowers', 'toy', 'book', 'clothes', 'craft', 'postcard', 'flower shop', 'store', '기념품', '상점', '선물', 'bookstore', 'florist', 'library shop', 'toyshop', '서점', '책', '장난감', '꽃집', '꽃다발', '노트북', '컴퓨터', '옷가게', '신발가게'] },
+  meal: { mode: 'product', requires: { kitchen: 2, seating: 1 }, satisfies: { hunger: 0.8, social: 0.2 }, minArea: 1.5, words: ['meal', 'food', 'restaurant', 'diner', 'bistro', 'pasta', 'pizza', 'noodle', 'ramen', 'curry', 'burger', 'taco', 'burrito', 'lunch', 'dinner', 'soup', 'sandwich', 'steak', 'sushi', 'seafood', '식사', '음식', '레스토랑', '식당'] },
+  drink: { mode: 'product', requires: { kitchen: 1 }, satisfies: { thirst: 0.7, rest: 0.15 }, minArea: 0.8, words: ['coffee', 'latte', 'tea', 'drink', 'juice', 'lemonade', 'smoothie', 'cafe', 'café', 'milk', 'cocoa', '커피', '라떼', '음료', '카페'] },
+  dessert: { mode: 'product', requires: { kitchen: 1 }, satisfies: { hunger: 0.45, luxury: 0.3 }, minArea: 0.8, words: ['cake', 'dessert', 'cookie', 'bread', 'bakery', 'pastry', 'croissant', 'muffin', 'waffle', 'ice cream', 'donut', 'pie', 'candy', '케이크', '디저트', '빵'] },
+  goods: { mode: 'product', requires: { counter: 1 }, satisfies: { luxury: 0.5, art: 0.2, fun: 0.15 }, minArea: 0.4, words: ['souvenir', 'gift', 'shop', 'goods', 'merchandise', '상품', 'flower', 'flowers', 'toy', 'book', 'clothes', 'shoe', 'craft', 'postcard', 'candle', 'flower shop', 'store', '기념품', '상점', '선물', 'bookstore', 'florist', 'library shop', 'toyshop', 'electronics', 'computer', 'laptop', 'smartphone', 'phone', 'tablet', 'camera', 'appliance', 'television', 'tv', '서점', '책', '장난감', '꽃집', '꽃다발', '노트북', '컴퓨터', '전자제품', '휴대폰', '옷가게', '신발가게'] },
   // Food and drink sold off the shelf to take home: it feeds people, it is not a keepsake.
   grocery: { mode: 'product', requires: { counter: 1 }, satisfies: { hunger: 0.65, thirst: 0.2 }, minArea: 0.4, words: ['grocery', 'groceries', 'potato', 'potatoes', 'vegetable', 'vegetables', 'fruit', 'apple', 'apples', 'mushroom', 'mushrooms', 'snack', 'snacks', 'egg', 'eggs', 'cheese', 'honey', 'market', '감자', '채소', '야채', '과일', '버섯', '과자', '매점', '식료품'] },
   // Drinks in a bottle or a can, off a shelf or out of a machine: they quench thirst like a cafe's, without a kitchen.
   beverage: { mode: 'product', requires: { counter: 1 }, satisfies: { thirst: 0.6, fun: 0.1 }, minArea: 0.4, words: ['cola', 'coke', 'soda', 'vending', 'bottled', 'canned', 'lemonade stand', 'water bottle', '콜라', '사이다', '자판기', '음료수', '탄산'] },
-  lodging: { mode: 'service', requires: { guest_room: 1 }, satisfies: { rest: 0.9 }, minArea: 1.0, words: ['hotel', 'resort', 'motel', 'inn', 'room', 'stay', 'lodging', 'sleep', 'bed', 'hostel', 'guesthouse', '숙박', '호텔', '리조트', '모텔', '펜션', '여관', '민박', '객실'] },
+  lodging: { mode: 'service', requires: { guest_room: 1 }, satisfies: { rest: 0.9 }, minArea: 1.0, words: ['hotel', 'resort', 'motel', 'inn', 'lodge', 'room', 'suite', 'stay', 'lodging', 'sleep', 'bed', 'hostel', 'guesthouse', '숙박', '호텔', '리조트', '모텔', '펜션', '여관', '민박', '객실'] },
   exhibition: { mode: 'admission', requires: { exhibit: 2 }, satisfies: { culture: 0.6, knowledge: 0.4, art: 0.2 }, minArea: 1.4, words: ['museum', 'gallery', 'exhibit', 'exhibition', 'art', 'history', 'painting', '박물관', '미술관', '전시'] },
   aquarium: { mode: 'admission', requires: { tank: 2 }, satisfies: { fun: 0.5, knowledge: 0.4, nature: 0.3 }, minArea: 1.6, words: ['aquarium', 'fish', 'tank', 'sea life', 'underwater', '아쿠아리움', '수족관', '수조'] },
   show: { mode: 'admission', requires: { stage: 1, seating: 2 }, satisfies: { fun: 0.6, culture: 0.4, social: 0.2 }, minArea: 2.0, words: ['show', 'concert', 'theater', 'theatre', 'performance', 'music', 'play', 'cinema', '공연', '극장', '콘서트'] },
-  play: { mode: 'admission', requires: { playground: 1 }, satisfies: { fun: 0.8, adventure: 0.3 }, minArea: 1.0, words: ['playground', 'ride', 'arcade', 'amusement', 'game', 'carousel', '놀이', '놀이공원'] },
+  play: { mode: 'admission', requires: { playground: 1 }, satisfies: { fun: 0.8, adventure: 0.3 }, minArea: 1.0, words: ['playground', 'ride', 'arcade', 'amusement', 'game', 'carousel', 'roller coaster', '놀이', '놀이공원'] },
   // Paying to walk on, climb or look out from the sight itself. No product is needed: the place is the offer.
   sightseeing: { mode: 'admission', requires: { deck: 1 }, satisfies: { fun: 0.4, nature: 0.35, adventure: 0.3 }, minArea: 0.8, words: ['skywalk', 'observation', 'observatory', 'lookout', 'viewpoint', 'sightseeing', 'admission', 'ticket', 'tickets', 'entrance', 'tour', 'bridge', 'ferris', '스카이워크', '전망대', '전망', '출렁다리', '관광', '입장료', '입장', '관람'] },
   animal_experience: { mode: 'service', requires: { seating: 1, playground: 1 }, satisfies: { fun: 0.5, nature: 0.4, social: 0.2 }, minArea: 1.4, words: ['cat', 'dog', 'animal', 'pet', 'petting', 'bunny', 'rabbit', '고양이', '강아지', '동물'] },
@@ -574,59 +574,175 @@ export const callTool = (snapshot: BusinessSnapshot, name: string, args: Record<
 // ------------------------------------------------------------- mock interpreter
 
 /**
- * Keyword interpreter used when no LLM is configured. It splits the text into
- * phrases and matches each to an offer kind. Clearly a mock: unknown wording
- * is simply not recognised.
+ * Keyword interpreter used when no LLM is configured (the standalone game, and the settlement's fallback when a
+ * building opens by itself). It finds the things a description names and sorts each into an offer kind. Clearly a
+ * mock: unknown wording is simply not recognised. Deterministic: the same words always make the same menu.
+ *
+ * - A thing named ("pasta and steak", "computers and laptops") is an offer of its own, called by its name.
+ * - A place named without its wares ("Seaside Cafe", "Bakery", "electronics store") sells what such a place sells.
+ * - A night's stay is priced as lodging, and a phone as electronics, not like a cup of coffee.
  */
 /** Words that name the place rather than a thing it sells; used only when nothing more specific is found. */
-const VENUE_WORDS = new Set(['cafe', 'restaurant', 'shop', 'store', 'bakery', 'hotel', 'resort', 'motel', 'inn', 'museum', 'gallery', 'aquarium', 'theater', 'theatre', 'cinema', 'food', 'drink', 'goods', '카페', '레스토랑', '상점', '호텔', '박물관', '미술관', '아쿠아리움', '극장']);
+const VENUE_WORDS = new Set(['cafe', 'café', 'restaurant', 'diner', 'bistro', 'shop', 'store', 'bakery', 'market', 'vending', 'hotel', 'resort', 'motel', 'inn', 'lodge', 'hostel', 'guesthouse',
+  'museum', 'gallery', 'aquarium', 'theater', 'theatre', 'cinema', 'food', 'drink', 'goods',
+  '카페', '레스토랑', '식당', '상점', '호텔', '리조트', '모텔', '펜션', '여관', '민박', '자판기', '박물관', '미술관', '아쿠아리움', '극장']);
 
 const GENERIC_SHOP_WORDS = new Set(['shop', 'store', '상점']);
+/** Kinds of goods rather than goods: they name the offer only when nothing more particular is listed. */
+const GOODS_CATEGORIES = new Set(['electronics', 'appliance']);
+
+/** What a place sells when its description names only the place. English and Korean, so the menu reads like the request. */
+const VENUE_MENUS: readonly { words: readonly string[]; en: readonly ProposedOffer[]; ko: readonly ProposedOffer[] }[] = [
+  { words: ['cafe', 'café', 'coffeehouse', '카페'], en: [{ name: 'Coffee', kind: 'drink' }, { name: 'Cake', kind: 'dessert' }], ko: [{ name: '커피', kind: 'drink' }, { name: '케이크', kind: 'dessert' }] },
+  { words: ['bakery', '베이커리'], en: [{ name: 'Bread', kind: 'dessert' }, { name: 'Pastry', kind: 'dessert' }], ko: [{ name: '빵', kind: 'dessert' }] },
+  { words: ['restaurant', 'diner', 'bistro', '레스토랑', '식당'], en: [{ name: 'Daily Special', kind: 'meal' }], ko: [{ name: '오늘의 요리', kind: 'meal' }] },
+  { words: ['market', '매점'], en: [{ name: 'Fresh Fruit', kind: 'grocery' }, { name: 'Vegetables', kind: 'grocery' }], ko: [{ name: '과일', kind: 'grocery' }, { name: '채소', kind: 'grocery' }] },
+  { words: ['vending', '자판기'], en: [{ name: 'Cola', kind: 'beverage' }], ko: [{ name: '콜라', kind: 'beverage' }] },
+];
+
+/** The usual name of what a word stands for: a flower shop sells flowers, a ferris wheel sells rides. */
+const ITEM_NAMES: Record<string, string> = {
+  flower: 'Flowers', flowers: 'Flowers', florist: 'Flowers', 'flower shop': 'Flowers', bookstore: 'Books', book: 'Books', books: 'Books',
+  'library shop': 'Books', toy: 'Toys', toys: 'Toys', toyshop: 'Toys', souvenir: 'Souvenirs', souvenirs: 'Souvenirs', gift: 'Gifts',
+  gifts: 'Gifts', postcard: 'Postcards', postcards: 'Postcards', candle: 'Candles', candles: 'Candles', pet: 'Pets', pets: 'Pets',
+  shoe: 'Shoes', shoes: 'Shoes', electronics: 'Electronics', electronic: 'Electronics', appliance: 'Appliances', appliances: 'Appliances',
+  computer: 'Computers', computers: 'Computers', laptop: 'Laptops', laptops: 'Laptops', phone: 'Phones', phones: 'Phones',
+  smartphone: 'Smartphones', smartphones: 'Smartphones', tablet: 'Tablets', tablets: 'Tablets', camera: 'Cameras', cameras: 'Cameras',
+  tv: 'Televisions', tvs: 'Televisions', television: 'Televisions', televisions: 'Televisions',
+  ferris: 'Ferris Wheel Ride', carousel: 'Carousel Ride', 'roller coaster': 'Roller Coaster Ride',
+  'ice cream': 'Ice Cream', 'lemonade stand': 'Lemonade', 'water bottle': 'Bottled Water', 'sea life': 'Sea Life',
+  '꽃집': '꽃', '서점': '책', '옷가게': '옷', '신발가게': '신발',
+};
+
+/** A place to stay, named for what kind of place it is. */
+const LODGINGS: readonly [RegExp, string][] = [
+  [/\bresort\b|리조트/u, 'Resort'], [/\bhotel\b|호텔/u, 'Hotel'], [/\bmotel\b|모텔/u, 'Motel'], [/\bhostel\b/u, 'Hostel'], [/\binn\b|여관/u, 'Inn'],
+  [/\blodge\b/u, 'Lodge'], [/\bguesthouse\b|민박/u, 'Guesthouse'], [/펜션/u, 'Pension'],
+];
+
+const HANGUL = /[ㄱ-ㆎ가-힣]/u;
+
+/** Words before an item that say nothing about it ("we serve", "a cozy"), and the break a comma leaves. */
+const FILLER = new Set(['|', 'a', 'an', 'the', 'and', 'or', 'we', 'i', 'our', 'some', 'by', 'to', 'in', 'is', 'of', 'with', 'also', 'plus', 'for',
+  'sell', 'sells', 'selling', 'serve', 'serves', 'serving', 'offer', 'offers', 'offering', 'make', 'makes', 'making', 'bake', 'bakes', 'baking',
+  'brew', 'brews', 'brewing', 'feature', 'features', 'featuring', 'has', 'have', 'having',
+  'cozy', 'cosy', 'small', 'little', 'tiny', 'big', 'large', 'nice', 'lovely', 'local', 'famous', 'great', 'best', 'good', 'delicious', 'tasty', 'fancy', 'cheap',
+  // How a place looks is not what it sells: "ship-shaped resort" offers a resort, not a "shaped resort".
+  'shaped', 'themed', 'style', 'styled', 'like', '모양', '모양의', '형태', '형태의', '스타일', '스타일의', '테마', '테마의', '풍', '풍의']);
+
+/** How big a purchase a named thing is. A phone is not bought like a coffee, nor a night at a resort. */
+const LUXURY_ITEMS = /\b(computers?|laptops?|(smart)?phones?|tablets?|tvs?|televisions?|electronics?|appliances?|cameras?|jewel\w*|diamonds?|gold|pianos?|cars?)\b|전자|컴퓨터|노트북|휴대폰|스마트폰|보석|자동차/u;
+const PREMIUM_ITEMS = /\b(pets?|pupp(y|ies)|kittens?|shoes?|clothes|clothing|furniture|bikes?|bicycles?|watch(es)?|handbags?)\b|반려|강아지|신발|옷|가구|자전거|가방/u;
+const NICE_ITEMS = /\b(books?|toys?|flowers?|gifts?|bouquets?|pizza|pasta|steak|sushi|seafood|lobster|daily special)\b|책|장난감|꽃|선물|오늘의 요리/u;
+const offerTier = (name: string, kind: OfferKind, text: string): PriceTier => {
+  if (kind === 'lodging') return /\b(resort|suites?|villa|luxury)\b|리조트|스위트/u.test(text) ? 'premium' : 'nice';
+  const n = ` ${name.toLowerCase()} `;
+  return LUXURY_ITEMS.test(n) ? 'luxury' : PREMIUM_ITEMS.test(n) ? 'premium' : NICE_ITEMS.test(n) ? 'nice' : 'everyday';
+};
 
 export const mockInterpreter: Interpreter = {
   name: 'mock-keywords',
   isMock: true,
   interpret: (description) => {
-    const text = description.toLowerCase().replace(/[^\p{L}\p{N}\s'-]/gu, ' ');
+    // A list ("coffee, cake and sandwiches") keeps its commas as breaks, so "cake" is not taken for "coffee cake".
+    const text = description.toLowerCase().replace(/[,.;:!?/&+()]/g, ' | ').replace(/[^\p{L}\p{N}\s'|-]/gu, ' ');
     const words = text.split(/\s+/).filter(Boolean);
-    const offers: ProposedOffer[] = [];
+    const mentions = (key: string): boolean => HANGUL.test(key) ? text.includes(key)
+      : words.some((_, i) => key.split(' ').every((p, j) => words[i + j] === p));
+    type Hit = { index: number; pos: number; word: string; length: number };
+    const found = new Map<OfferKind, ProposedOffer[]>();
+    const add = (offer: ProposedOffer): void => {
+      const list = found.get(offer.kind as OfferKind) ?? [];
+      if (list.some(o => o.name.toLowerCase() === offer.name.toLowerCase())) return;
+      if (list.length >= (OFFER_RULES[offer.kind as OfferKind].mode === 'product' ? 3 : 1)) return;
+      list.push(offer);
+      found.set(offer.kind as OfferKind, list);
+    };
+    /** Kinds whose only mention is the name of a place ("a cafe"), and that mention. */
+    const venueOnly = new Map<OfferKind, Hit>();
     let genericShop: ProposedOffer | undefined;
+    const petRetail = /\bpet\s+(?:shop|store)\b|펫샵|애완동물\s*(?:가게|상점)/u.test(text);
     for (const kind of OFFER_KINDS) {
-      const petRetail = /\bpet\s+(?:shop|store)\b|펫샵|애완동물\s*(?:가게|상점)/u.test(text);
       if (kind === 'animal_experience' && petRetail && !/petting|play\s+with|encounter|체험|교감/u.test(text)) continue;
-      // Every place a keyword of this kind occurs, preferring a specific item over the venue's name.
-      const hits: { index: number; word: string }[] = [];
+      // Every place a keyword of this kind occurs.
+      const hits: Hit[] = [];
       for (const key of OFFER_RULES[kind].words) {
         const parts = key.split(' ');
         for (let i = 0; i + parts.length <= words.length; i++) {
           // Exact word, a plural/suffix form ("cakes"), or a compound ending in the keyword ("cheesecake").
           if (parts.every((p, j) => words[i + j] === p || (j === parts.length - 1 && words[i + j].startsWith(p) && words[i + j].length <= p.length + 2) || (parts.length === 1 && p.length >= 4 && words[i].endsWith(p)))) {
-            hits.push({ index: i + parts.length - 1, word: key });
+            hits.push({ index: i + parts.length - 1, pos: i, word: key, length: parts.length });
           }
         }
-        if (/[^\u0000-\u007f]/.test(key) && text.includes(key) && !hits.some((h) => h.word === key)) hits.push({ index: -1, word: key });
+        if (/[^\u0000-\u007f]/.test(key) && text.includes(key) && !hits.some((h) => h.word === key)) hits.push({ index: -1, pos: words.length + text.indexOf(key), word: key, length: 1 });
       }
       if (hits.length === 0) continue;
+      hits.sort((a, b) => a.pos - b.pos);
+      if (kind === 'lodging') {
+        // One kind of stay per place, named for the place and priced as a night's lodging.
+        const lodging = LODGINGS.find(([pattern]) => pattern.test(text))?.[1];
+        add({ name: lodging ? `${lodging} Room` : 'Room', kind, tier: offerTier('room', kind, text) });
+        continue;
+      }
       const venueWords = kind === 'goods' ? GENERIC_SHOP_WORDS : VENUE_WORDS;
-      const hit = hits.find((h) => !venueWords.has(h.word)) ?? hits[0];
-      // Name it after the keyword plus one describing word in front ("strawberry latte").
-      const before = hit.index > 0 ? words[hit.index - 1] : '';
-      const filler = new Set(['a', 'an', 'the', 'and', 'we', 'i', 'sell', 'serve', 'serves', 'sells', 'with', 'of', 'our', 'some', 'by', 'to', 'in', 'is',
-        // How a place looks is not what it sells: "ship-shaped resort" offers a resort, not a "shaped resort".
-        'shaped', 'themed', 'style', 'styled', 'like', '모양', '모양의', '형태', '형태의', '스타일', '스타일의', '테마', '테마의', '풍', '풍의']);
-      const name = hit.index >= 0 && before && !filler.has(before) && !hit.word.includes(' ') ? `${before} ${words[hit.index]}` : hit.index >= 0 ? words[hit.index] : hit.word;
-      const all = ` ${text} `;
-      const tier = /computer|laptop|phone|tv|television|jewel|diamond|gold|piano|car|전자|컴퓨터|노트북|보석|자동차/.test(all) ? 'luxury' : /\bpets?\b|puppy|kitten|shoes?|clothes|furniture|bike|bicycle|watch|반려|강아지|신발|가구|자전거/.test(all) ? 'premium' : /book|toy|flower|gift|meal|pizza|pasta|steak|책|장난감|꽃|선물/.test(all) ? 'nice' : 'everyday';
-      const offer = { name, kind, tier };
-      if (kind === 'goods' && GENERIC_SHOP_WORDS.has(hit.word) && retailPurpose(name, undefined) === 'general') genericShop = offer;
-      else offers.push(offer);
+      let items = hits.filter((h) => !venueWords.has(h.word));
+      // "An electronics store selling laptops" sells laptops; "an electronics store" sells electronics.
+      if (kind === 'goods' && items.some(h => !GOODS_CATEGORIES.has(h.word))) items = items.filter(h => !GOODS_CATEGORIES.has(h.word));
+      if (items.length === 0) {
+        const venue = hits[0];
+        if (kind !== 'goods') {
+          venueOnly.set(kind, venue);
+          continue;
+        }
+        // "A pet store" sells pets; a shop that names nothing sells goods, unless the rest of its description says what.
+        const noun = venue.index > 0 ? words[venue.index - 1] : '';
+        const name = noun && !FILLER.has(noun) ? ITEM_NAMES[noun] ?? noun : '';
+        if (name && retailPurpose(name, undefined) !== 'general') add({ name, kind, tier: offerTier(name, kind, text) });
+        else genericShop = { name: 'Goods', kind, tier: 'everyday' };
+        continue;
+      }
+      for (const hit of items) {
+        const said = hit.index >= 0 ? words.slice(hit.index - hit.length + 1, hit.index + 1).join(' ') : hit.word;
+        const usual = ITEM_NAMES[hit.word] ?? ITEM_NAMES[said];
+        // Name it after the keyword plus one describing word in front ("strawberry latte"), unless it has a usual name.
+        const before = hit.index >= hit.length ? words[hit.index - hit.length] : '';
+        const name = usual ?? (before && !FILLER.has(before) && !VENUE_WORDS.has(before) ? `${before} ${said}` : said);
+        add({ name, kind, tier: offerTier(name, kind, text) });
+      }
     }
+    // A place that names only itself sells what such a place sells, for the kinds nothing more particular was said of.
+    for (const menu of VENUE_MENUS) {
+      const word = menu.words.find(mentions);
+      if (!word) continue;
+      const offers = HANGUL.test(word) ? menu.ko : menu.en;
+      const kinds = new Set(offers.map(o => o.kind as OfferKind));
+      const unnamed = [...kinds].every(kind => !found.has(kind));
+      for (const offer of offers) {
+        const kind = offer.kind as OfferKind;
+        if (unnamed || (venueOnly.has(kind) && !found.has(kind))) add({ ...offer, tier: offerTier(offer.name, kind, text) });
+      }
+    }
+    // Whatever is still known only by the place's name is sold under that name.
+    for (const [kind, hit] of venueOnly) {
+      if (found.has(kind)) continue;
+      const said = hit.index >= 0 ? words[hit.index] : hit.word;
+      const before = hit.index > 0 ? words[hit.index - 1] : '';
+      const name = ITEM_NAMES[said] ?? (before && !FILLER.has(before) && hit.length === 1 ? `${before} ${said}` : said);
+      add({ name, kind, tier: offerTier(name, kind, text) });
+    }
+    const offers = OFFER_KINDS.flatMap(kind => found.get(kind) ?? []);
     if (offers.length === 0 && genericShop) offers.push(genericShop);
     const first = offers[0]?.kind;
     const place = words.find((w) => VENUE_WORDS.has(w) && !['food', 'drink', 'goods'].includes(w));
     return { label: place ?? (first ? first.replace('_', ' ') : 'landmark'), offers };
   },
 };
+
+/** Words that say what kind of place something is, not which one: the keyword rules' labels, and the kinds of offer. */
+const KIND_LABELS = new Set([...VENUE_WORDS, ...OFFER_KINDS.map(kind => kind.replace('_', ' ')), 'landmark', 'vending']);
+/** What a shop is called on its roof: the name it was given, or its building's name when it was only told what kind it is. */
+export const shopLabel = (label: string | undefined, buildingName: string): string =>
+  !label || KIND_LABELS.has(label.trim().toLowerCase()) ? buildingName : label;
 
 // --------------------------------------------------------------------- compile
 

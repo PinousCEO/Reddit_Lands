@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ApiError, BuildingTradeResponse, BusinessResponse, BuyLandResponse, CreateAssetResponse, EconomyResponse, LandMarketResponse, LandQuoteResponse, SaveIslandResponse } from '../shared/api/contracts';
+import type { ApiError, BuildingTradeResponse, BusinessResponse, BuyLandResponse, CreateAssetResponse, EconomyResponse, LandValueMap, LandMarketResponse, LandQuoteResponse, SaveIslandResponse } from '../shared/api/contracts';
 import { getBuiltinAsset } from '../shared/assets/catalog';
 import { SLICE_MS } from '../shared/economy/sim';
 import { freeTilesLeft } from '../shared/world/land';
@@ -91,13 +91,63 @@ describe('parcel exchange', () => {
     await storeIsland(kv, { ...island, objects: [{ ...cafe, x: claim.x0 }] });
     expect((await call('seller', '/land/list', { claimId: claim.id, revision: 1, price: 300 })).code).toBe(403);
     expect((await call<LandMarketResponse>('seller', '/land/market')).data.parcels[0].restriction).toMatch(/boundary/);
+    // A catalog cafe opens as soon as it stands on someone's land, so the undeveloped price is read without it.
+    await storeIsland(kv, { ...island, objects: [] });
     const near = await call<LandQuoteResponse>('seller', '/land/quote', { revision: 1, x0: 12, y0: 17, w: 1, d: 1 });
     const far = await call<LandQuoteResponse>('seller', '/land/quote', { revision: 1, x0: 32, y0: 32, w: 1, d: 1 });
     expect(far.data.price).toBe(200);
+    await storeIsland(kv, { ...island, objects: [{ ...cafe, x: claim.x0 }] });
     await call('seller', '/business/validate', { objectId: cafe.id, description: 'coffee' });
     const developed = await call<LandQuoteResponse>('seller', '/land/quote', { revision: 1, x0: 12, y0: 17, w: 1, d: 1 });
     expect(developed.data.price).toBeGreaterThan(far.data.price);
     expect(developed.data.price).toBeGreaterThan(near.data.price);
+  });
+
+  it('colors available land with the same pre-grant per-tile prices as single-tile quotes', async () => {
+    const { call, cafe } = await fixture();
+    await call('seller', '/business/validate', { objectId: cafe.id, description: 'coffee' });
+    const { data: map } = await call<LandValueMap>('visitor', '/land/values', {});
+    const at = (x: number, y: number) => map.values[y * map.width + x];
+    expect(at(0, 10)).toBe(0);
+    expect(at(15, 15)).toBe(0);
+    for (const x of [12, 32]) {
+      const { data: quote } = await call<LandQuoteResponse>('visitor', '/land/quote', { x0: x, y0: 15, w: 1, d: 1 });
+      expect(quote.price).toBe(0);
+      expect(at(x, 15)).toBe(quote.appraisal);
+    }
+    expect(at(12, 15)).toBeGreaterThan(at(32, 15));
+  });
+
+  it('applies the founding allowance to the most valuable new tiles', async () => {
+    const { call, cafe } = await fixture();
+    await call('seller', '/business/validate', { objectId: cafe.id, description: 'coffee' });
+    const rect = { x0: 7, y0: 13, w: 6, d: 5 };
+    const { data: quote } = await call<LandQuoteResponse>('buyer', '/land/quote', rect);
+    const ordered = quote.tiles.map(tile => tile.value).sort((a, b) => a - b);
+    expect(ordered[29]).toBeGreaterThan(ordered[0]);
+    expect(quote.tiles.filter(tile => tile.status === 'free')).toHaveLength(25);
+    expect(quote.price).toBe(ordered.slice(0, 5).reduce((sum, value) => sum + value, 0));
+    const bought = await call<BuyLandResponse>('buyer', '/land/buy', { ...rect, expectedPrice: quote.price });
+    expect(bought.data.paid).toBe(quote.price);
+  });
+
+  it('charges the individual quotes for new tiles when the selection overlaps owned valuable land', async () => {
+    const { call, cafe } = await fixture();
+    await call('seller', '/business/validate', { objectId: cafe.id, description: 'coffee' });
+    const selection = { x0: 9, y0: 15, w: 6, d: 1 };
+    const { data: quote } = await call<LandQuoteResponse>('seller', '/land/quote', selection);
+    expect(quote.tiles.map(tile => tile.status)).toEqual(['paid', 'paid', 'paid', 'paid', 'owned', 'owned']);
+    const paid: number[] = [];
+    for (let x = 9; x <= 12; x++) {
+      const single = await call<LandQuoteResponse>('seller', '/land/quote', { x0: x, y0: 15, w: 1, d: 1 });
+      paid.push(single.data.price);
+    }
+    expect(new Set(paid).size).toBeGreaterThan(1);
+    expect(quote.tiles.slice(0, 4).map(tile => tile.value)).toEqual(paid);
+    expect(quote.price).toBe(paid.reduce((sum, value) => sum + value, 0));
+    const bought = await call<BuyLandResponse>('seller', '/land/buy', { ...selection, expectedPrice: quote.price });
+    expect(bought.code).toBe(200);
+    expect(bought.data.paid).toBe(quote.price);
   });
 
   it('includes trade since the last visit in the quote and requires confirmation of the new price', async () => {

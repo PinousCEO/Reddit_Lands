@@ -1,0 +1,35 @@
+/* The island spotlight: whose buildings are lit, at the foot of the screen; --spot is the glow colour. */
+.hud--crown :is(.hud-left, .moods, .purse, .books, .dock, .stats, .stats-day, .daily, .income, .events, .ws-chip) { display: none; }
+/* Only the champion's own name tags stay up; speech bubbles keep going. */
+.hud--crown .place-tag:not([data-lit]) { visibility: hidden !important; }
+.hud--crown::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(to top, #1d1607e6 0%, #21190ab8 10%, #2a1f0c55 22%, transparent 38%);
+}
+.hud > .crown-spot {
+  position: absolute; left: 50%; bottom: calc(clamp(20px, 5dvh, 48px) + var(--safe-b)); transform: translateX(-50%);
+  width: min(560px, calc(100% - 30px)); text-align: center; color: #fff6df;
+  text-shadow: 0 1px 4px #1b1404, 0 2px 12px #2a1e0880;
+  animation: crown-in 520ms cubic-bezier(0.2, 1.3, 0.35, 1) both;
+}
+@keyframes crown-in {
+  from { opacity: 0; transform: translate(-50%, 18px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+.crown-spot__kicker {
+  display: inline-flex; align-items: center; gap: 7px; margin: 0 0 6px;
+  font: 800 .78rem/1 var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--spot, #ffd76a);
+}
+.crown-spot__kicker svg { width: 18px; height: 18px; filter: drop-shadow(0 0 6px var(--spot, #ffc94d)); }
+.crown-spot h2 { margin: 0; font: 650 clamp(1.75rem, 4.5vw, 2.55rem)/1.1 var(--display); letter-spacing: -.025em; }
+.crown-spot hr { width: clamp(63px, 8vw, 100px); height: 1px; margin: 9px auto; border: 0; background: var(--spot, #f1d58c); }
+.crown-spot p { margin: 0; font: 600 clamp(.98rem, 2.5vw, 1.1rem)/1.4 var(--body); }
+.crown-spot small { display: block; margin-top: 6px; font: 500 .86rem/1.35 var(--body); color: #f7e8c2; text-wrap: balance; }
+.crown-spot__games { display: inline-flex; gap: 6px; margin: 2px 0 10px; }
+.crown-spot__games button {
+  min-height: 34px; padding: 0 14px; border: 1px solid #f1d58c88; border-radius: 999px;
+  background: #2a1f0c80; color: #fff2cf; font: 700 .82rem/1 var(--body); cursor: pointer;
+}
+.crown-spot__games button.is-on { background: var(--spot, #ffd76a); border-color: var(--spot, #ffd76a); color: #2a2111; text-shadow: none; }
+.crown-exit { z-index: 2; }
+@media (prefers-reduced-motion: reduce) { .hud > .crown-spot { animation: none; } }

@@ -1,7 +1,8 @@
-import type { DesignSale, DesignSales, ListingDTO } from '../../shared/api/contracts';
+import type { DesignOffer, DesignSale, DesignSales, ListingDTO } from '../../shared/api/contracts';
 import { isBuiltinAsset, registerAssets, type AssetDef } from '../../shared/assets/catalog';
 import { ASSET_ID_PATTERN, CUSTOM_CATEGORIES, MARKET_RULES, canFitLegacyDesign, cleanLot, fitDesignToLot, makeCustomAsset, type CustomCategory } from '../../shared/assets/custom';
 import { cleanPurpose, describesMuseum, guessPurpose, isMuseumDesign, type Purpose } from '../../shared/assets/purpose';
+import { coastalSubject, coastalPurpose } from '../../shared/assets/coastalPurpose';
 import { describesVenue, marineSubject, vesselFootprint } from '../../shared/assets/marine';
 import { isWearableOrnament, ornamentSubject } from '../../shared/assets/ornament';
 import { basicDesignLot, designGold, isStandaloneVending, pricedDesignFootprint } from '../../shared/economy/benchmarks';
@@ -152,7 +153,7 @@ export const loadAssets = async (kv: KeyValueStore, ids: readonly string[], form
   return out;
 };
 
-export type ServiceError = { ok: false; code: 'bad_request' | 'not_found' | 'insufficient_funds' | 'insufficient_gold' | 'daily_used' | 'forbidden' | 'generation_failed'; message: string };
+export type ServiceError = { ok: false; code: 'conflict' | 'bad_request' | 'not_found' | 'insufficient_funds' | 'insufficient_gold' | 'daily_used' | 'forbidden' | 'generation_failed'; message: string };
 const fail = (code: ServiceError['code'], message: string): ServiceError => ({ ok: false, code, message });
 
 /** The browser supplies the desired size only. Author, inventory and original geometry come from storage. */
@@ -237,6 +238,8 @@ export const designPurpose = async (generator: AssetGenerator, order: DesignOrde
   }
   if (isStandaloneVending(prompt) || describesMuseum(prompt)) return { category: 'building' };
   if (category) {
+    const coast = coastalSubject(prompt);
+    if (coast) return coastalPurpose(coast);
     const guess = guessPurpose(prompt);
     return { category, ...(category === 'building' && guess.category === 'building' && guess.community ? { community: guess.community } : {}) };
   }
@@ -259,7 +262,13 @@ export const generateDesign = async (
   const footprint: [number, number] | undefined = wearable ? [1, 1] : lot;
   const raw = await generator.generate(prompt, category, footprint, correction, previousCandidate);
   const id = `gen:${(await kv.incrBy('asset:seq', 1)).toString(36)}`;
-  return makeCustomAsset(id, category, raw, { prompt, creatorId: user.id, creatorName: user.name, name, footprint, community }, await loadBenchmarks(kv), !generator.isMock);
+  const asset = makeCustomAsset(id, category, raw, { prompt, creatorId: user.id, creatorName: user.name, name, footprint, community }, await loadBenchmarks(kv), !generator.isMock);
+  if (purpose.coastalUse) {
+    asset.onWater = true;
+    asset.coastalUse = purpose.coastalUse;
+    if (purpose.coastalUse !== 'lodging') asset.category = 'infrastructure';
+  }
+  return asset;
 };
 
 export const reviewUnavailable = 'The Studio visual reviewer is unavailable. No Gold or daily design was spent.';
@@ -276,9 +285,18 @@ export const reviewDesign = async (generator: AssetGenerator, order: DesignOrder
 };
 
 export const revisedPurpose = (order: DesignOrder, purpose: Purpose, category: CustomCategory): Purpose => {
-  if (category === purpose.category || order.category || ornamentSubject(order.prompt) || marineSubject(order.prompt) || isStandaloneVending(order.prompt)) return purpose;
+  if (category === purpose.category || purpose.coastalUse || order.category || ornamentSubject(order.prompt) || marineSubject(order.prompt) || isStandaloneVending(order.prompt)) return purpose;
   return { category };
 };
+
+/**
+ * What an issued design costs: the quote, or less when the piece came out smaller than the lot it was ordered for
+ * (a decoration or a plant is fitted to its shape, a 2 × 5 order can become a 2 × 3 piece). Never more than quoted.
+ * An order without a lot has its flat price.
+ */
+export const designCharge = async (kv: KeyValueStore, order: DesignOrder, asset: AssetDef): Promise<number> =>
+  order.daily || order.price <= 0 ? 0 : !order.lot ? order.price
+    : Math.min(order.price, designGold(order.prompt, asset.footprint, await loadBenchmarks(kv)));
 
 /** Payment, ownership, the immutable design and an optional job receipt commit together. */
 export const issueDesign = async (
@@ -286,9 +304,10 @@ export const issueDesign = async (
   job?: { key: string; running: string; completed: string },
 ): Promise<CreateResult> => {
   asset.requestedFootprint = order.lot ?? null;
+  const charged = await designCharge(kv, order, asset);
   const ownKey = `owned:${userId}`, creationsKey = `created:${userId}`, assetKey = `asset:${asset.id}`, pass = passKey(userId);
   for (let attempt = 0; attempt < 12; attempt++) {
-    const [lists, debit] = await Promise.all([kv.getMany([ownKey, creationsKey, pass]), payment.designDebit(userId, order.price)]);
+    const [lists, debit] = await Promise.all([kv.getMany([ownKey, creationsKey, pass]), payment.designDebit(userId, charged)]);
     const [owned, created, oldPass] = lists;
     if (!debit) return fail('insufficient_gold', 'Not enough Gold.');
     if (order.daily && availableAt(oldPass, now)) return fail('daily_used', 'Your daily design has already been claimed.');
@@ -304,7 +323,7 @@ export const issueDesign = async (
     });
     if (issued) {
       registerAssets([asset]);
-      return { ok: true, asset, gold: debit.balance, charged: order.price };
+      return { ok: true, asset, gold: debit.balance, charged };
     }
   }
   throw new Error('Design collection is busy');
@@ -344,6 +363,15 @@ const toDto = (l: Listing, asset: AssetDef): ListingDTO => ({
   createdAt: l.createdAt,
   sales: l.sales,
 });
+
+export const designOffer = async (kv: KeyValueStore, assetId: string): Promise<DesignOffer | null> => {
+  if (!ASSET_ID_PATTERN.test(assetId) || isBuiltinAsset(assetId)) return null;
+  const id = await kv.get(`listingFor:${assetId}`);
+  if (!id) return null;
+  const listing = await readJson<Listing | null>(kv, `listing:${id}`, null);
+  if (!listing?.open || listing.assetId !== assetId) return null;
+  return { id: listing.id, price: listing.price, sellerId: listing.sellerId };
+};
 
 export const getMarket = async (kv: KeyValueStore, viewer: string | null) => {
   const ids = await readIds(kv, 'market:index');
@@ -411,7 +439,7 @@ export type BuyResult = { ok: true; asset: AssetDef; balance: number; paid: numb
  * Buys a license with Coins. The seller receives the price minus the market
  * fee (the fee leaves the economy). Self-purchase and double purchase are refused.
  */
-export const buyListing = async (kv: KeyValueStore, buyerId: string, listingId: unknown, now: number): Promise<BuyResult> => {
+export const buyListing = async (kv: KeyValueStore, buyerId: string, listingId: unknown, now: number, expectedPrice?: unknown): Promise<BuyResult> => {
   if (typeof listingId !== 'string') return fail('bad_request', 'Missing listing.');
   const l = await readJson<Listing | null>(kv, `listing:${listingId}`, null);
   if (!l || !l.open) return fail('not_found', 'This listing is no longer available.');
@@ -425,6 +453,7 @@ export const buyListing = async (kv: KeyValueStore, buyerId: string, listingId: 
     const listing: Listing | undefined = raw && JSON.parse(raw);
     if (!listing?.open) return fail('not_found', 'This listing is no longer available.');
     const { price } = listing;
+    if (expectedPrice !== undefined && expectedPrice !== price) return fail('conflict', 'The price changed. Review the new price.');
     const [buyer, seller] = await Promise.all([getOrCreateWallet(kv, buyerId), getOrCreateWallet(kv, l.sellerId)]);
     const fee = Math.ceil(price * MARKET_RULES.feePercent / 100);
     const received = price - fee;

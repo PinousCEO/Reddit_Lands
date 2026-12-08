@@ -1,13 +1,15 @@
 /**
- * All sound is synthesised in the browser with the Web Audio API: there are no
- * audio files (a Devvit client may not fetch any, and this keeps the bundle
- * small). One soft generative tune, the sea, and a handful of effects.
+ * Sound in the browser with the Web Audio API.
  *
- * Music: a music-box voice wanders over a pentatonic scale above slow, warm
- * pad chords (I - vi - IV - V), with a little echo. It never repeats exactly.
+ * Music: "Cozy Game Loop" (src/client/art/audio/cozy-game-loop.mp3, from the
+ * owner's own file), looped without a gap. It ships with the client and is read
+ * from the app's own webview domain, which Devvit allows. If it cannot be read,
+ * the old generated tune plays instead: a music-box voice wandering over a
+ * pentatonic scale above slow pad chords. Effects and the sea are synthesised.
  */
+import loopUrl from '../art/audio/cozy-game-loop.mp3';
 
-type Fx = 'tap' | 'place' | 'remove' | 'rotate' | 'coin' | 'spend' | 'open' | 'done' | 'error';
+type Fx = 'tap' | 'place' | 'remove' | 'rotate' | 'coin' | 'spend' | 'open' | 'done' | 'error' | 'plip' | 'bite';
 
 const KEY = 'islands.muted';
 const A4 = 440;
@@ -22,7 +24,10 @@ const CHORDS = [
   [-26, -14, -7],
 ];
 
-export type SoundState = { started: boolean; muted: boolean; running: boolean; musicNotes: number; fxPlayed: number };
+/** `musicNotes` counts music played: notes of the generated tune, or half-seconds of the track. */
+export type SoundState = { started: boolean; muted: boolean; running: boolean; musicNotes: number; fxPlayed: number; track: 'loading' | 'playing' | 'failed' | null };
+/** How loud the track sits under the effects (the generated tune was much quieter at the source). */
+const TRACK_LEVEL = 0.42;
 
 const createSound = () => {
   let ctx: AudioContext | null = null;
@@ -36,6 +41,9 @@ const createSound = () => {
   let degree = 4;
   let musicNotes = 0;
   let fxPlayed = 0;
+  let surfaceNoise: AudioBuffer | null = null;
+  let track: 'loading' | 'playing' | 'failed' | null = null;
+  let trackSince = 0;
   let muted = false;
   try {
     muted = window.localStorage.getItem(KEY) === '1';
@@ -141,6 +149,50 @@ const createSound = () => {
     }
   };
 
+  /** The generated tune: the fallback when the track cannot be read. */
+  const startTune = (c: AudioContext): void => {
+    nextNote = c.currentTime + 0.6;
+    nextChord = c.currentTime + 0.2;
+    timer = window.setInterval(schedule, 200);
+    schedule();
+  };
+
+  /** Where the music itself starts and ends: MP3 pads each end with a few silent frames, which would stutter at the loop. */
+  const audibleSpan = (buffer: AudioBuffer): [number, number] => {
+    const data = buffer.getChannelData(0);
+    let first = 0, last = data.length - 1;
+    while (first < last && Math.abs(data[first]) < 1e-4) first++;
+    while (last > first && Math.abs(data[last]) < 1e-4) last--;
+    return [first / buffer.sampleRate, (last + 1) / buffer.sampleRate];
+  };
+
+  const playTrack = async (c: AudioContext): Promise<void> => {
+    track = 'loading';
+    try {
+      const res = await fetch(loopUrl);
+      if (!res.ok) throw new Error('Music file ' + res.status);
+      const buffer = await c.decodeAudioData(await res.arrayBuffer());
+      if (ctx !== c || !master) return;
+      const [from, to] = audibleSpan(buffer);
+      const src = c.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.loopStart = from;
+      src.loopEnd = to;
+      const level = c.createGain();
+      level.gain.setValueAtTime(0.0001, c.currentTime);
+      level.gain.exponentialRampToValueAtTime(TRACK_LEVEL, c.currentTime + 2.5);
+      src.connect(level).connect(master);
+      src.start(c.currentTime, from);
+      track = 'playing';
+      trackSince = c.currentTime;
+    } catch (error) {
+      console.warn('Background music could not be read; playing the generated tune', error);
+      track = 'failed';
+      if (ctx === c) startTune(c);
+    }
+  };
+
   const start = (): void => {
     if (ctx) {
       if (ctx.state === 'suspended') void ctx.resume();
@@ -170,10 +222,7 @@ const createSound = () => {
     delay.connect(wet).connect(master);
     fxBus.connect(master);
     sea(c, master);
-    nextNote = c.currentTime + 0.6;
-    nextChord = c.currentTime + 0.2;
-    timer = window.setInterval(schedule, 200);
-    schedule();
+    void playTrack(c);
   };
 
   const tone = (freq: number, at: number, length: number, level: number, type: OscillatorType = 'sine', slideTo?: number): void => {
@@ -196,6 +245,13 @@ const createSound = () => {
     if (!ctx || muted) return;
     fxPlayed++;
     switch (fx) {
+      case 'plip':
+        tone(680, 0, .10, .078, 'sine', 255);
+        break;
+      case 'bite':
+        tone(420, 0, .16, .14, 'sine', 112);
+        tone(690, .10, .12, .09, 'sine', 230);
+        break;
       case 'tap':
         tone(880, 0, 0.07, 0.08, 'triangle');
         break;
@@ -236,6 +292,23 @@ const createSound = () => {
     }
   };
 
+  function splash(strength: number): void {
+    if (!ctx || !fxBus || muted) return;
+    if (!surfaceNoise) {
+      surfaceNoise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .5), ctx.sampleRate);
+      const samples = surfaceNoise.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    }
+    const at = ctx.currentTime, duration = .17 + .18 * strength;
+    const source = ctx.createBufferSource(), wash = ctx.createBiquadFilter(), gain = ctx.createGain();
+    source.buffer = surfaceNoise;
+    wash.type = 'bandpass'; wash.Q.value = .55;
+    wash.frequency.setValueAtTime(1600, at); wash.frequency.exponentialRampToValueAtTime(520, at + duration);
+    gain.gain.setValueAtTime(.0001, at); gain.gain.exponentialRampToValueAtTime(.14 * strength, at + .027);
+    gain.gain.exponentialRampToValueAtTime(.0001, at + duration);
+    source.connect(wash).connect(gain).connect(fxBus); source.start(at); source.stop(at + duration);
+  }
+
   // While a piece is being made: a mallet on wood, two soft knocks and a pause. It can go on for a minute,
   // so it stays low and sparse and never climbs a scale.
   let craftTimer = 0;
@@ -262,6 +335,7 @@ const createSound = () => {
   return {
     /** Call from a user gesture: browsers only let sound start then. */
     start,
+    splash,
     craft,
     isCrafting: (): boolean => craftTimer !== 0,
     play,
@@ -275,7 +349,8 @@ const createSound = () => {
       if (ctx && master) master.gain.setTargetAtTime(on ? 0 : 0.9, ctx.currentTime, 0.08);
     },
     isMuted: (): boolean => muted,
-    state: (): SoundState => ({ started: ctx !== null, muted, running: ctx?.state === 'running', musicNotes, fxPlayed }),
+    state: (): SoundState => ({ started: ctx !== null, muted, running: ctx?.state === 'running', fxPlayed, track,
+      musicNotes: track === 'playing' && ctx ? Math.floor((ctx.currentTime - trackSince) * 2) : musicNotes }),
     dispose: (): void => {
       window.clearInterval(timer);
       void ctx?.close();

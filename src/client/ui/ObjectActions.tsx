@@ -1,3 +1,5 @@
+import { IslandDesignOffer } from './IslandDesignOffer';
+import { FishIcon } from './Fishing';
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { IslandDTO } from '../../shared/api/contracts';
 import { getBuiltinAsset } from '../../shared/assets/catalog';
@@ -25,7 +27,17 @@ type Action = {
  * and Info sit on top; prices, turning, the plot's sale, the guestbook and the mail go round below; the two small
  * size buttons sit underneath. Moving needs no button: the object is dragged. No panel opens by itself.
  */
-export const ObjectActions = ({ island, object, reach, onBuildingSale }: { island: IslandDTO; object: PlacedObject; reach: ObjectReach | null; onBuildingSale: () => void }) => {
+/** A framed print on an easel: the photo frame's own action. */
+const IconPhoto = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+    <rect x="4" y="3.5" width="16" height="12" rx="1.2" />
+    <path d="M6.5 13.5l3.6-4 2.6 2.7 2-2 2.8 3.3" />
+    <circle cx="15.5" cy="7.3" r="1.2" fill="currentColor" stroke="none" />
+    <path d="M8 15.5 6 21M16 15.5l2 5.5M12 15.5V20" strokeLinecap="round" />
+  </svg>
+);
+
+export const ObjectActions = ({ island, object, reach, onBuildingSale, onRegulars, onFish, onPhoto }: { island: IslandDTO; object: PlacedObject; reach: ObjectReach | null; onBuildingSale: () => void; onRegulars: () => void; onFish?: () => void; onPhoto?: () => void }) => {
   const ref = useRef<HTMLDivElement | null>(null);
   const me = useGame((s) => s.viewer?.userId ?? null);
   const mine = useGame(s => canEditObject(s, object));
@@ -42,6 +54,8 @@ export const ObjectActions = ({ island, object, reach, onBuildingSale }: { islan
   const actions: Action[] = [];
   const a = useGame.getState();
   if (def) {
+    if(onFish) actions.push({ id:'fish',slot:'ring',tone:'book',label:'Go fishing',icon:<FishIcon/>,tag:'Fish',testId:'pier-fish',onClick:onFish });
+    if (onPhoto) actions.push({ id: 'photo', slot: 'ring', tone: 'book', label: t('frame.choose'), icon: <IconPhoto />, tag: t('frame.choose'), testId: 'frame-photo', onClick: onPhoto });
     const owner = businessOwnerId(object, place?.operatorId, island.claims ?? []);
     const canManage = !!place && canOperateBusiness(object, owner, me);
     const runs = canManage && place.licensed;
@@ -68,6 +82,7 @@ export const ObjectActions = ({ island, object, reach, onBuildingSale }: { islan
         tag: first ? <>{label}<b>{first.price === 0 ? t('biz.freeEntry') : <><i className="coin coin--text" aria-hidden />{num(first.price)}</>}</b></> : label,
       });
     }
+    if (place?.licensed || place?.coastalBusiness === 'pier') actions.push({ id: 'regulars', slot: 'ring', tone: 'book', label: t('regular.title'), icon: <IconBook />, onClick: onRegulars });
     if (runs) actions.push({
       id: 'staff', slot: 'ring', tone: 'staff', testId: 'open-staff', label: t('grow.team'), icon: <IconPerson />, onClick: () => a.openBusiness(object.id), tagId: 'act-staff-tag',
       tag: <>{t('grow.team')}<b>{place.staff}</b></>,
@@ -76,7 +91,7 @@ export const ObjectActions = ({ island, object, reach, onBuildingSale }: { islan
     const localMail = unread.filter(m => m.postId === island.id);
     const asking = localMail.filter((m) => land && m.claimId === land.id).length;
     if (def.category === 'building' || def.category === 'landmark') {
-      if (me && owner === me) actions.push({
+      if (me && owner === me && island.rental?.objectId !== object.id) actions.push({
         id: 'sale', slot: 'ring', tone: 'sale', label: t('sale.sellBuilding'), icon: <IconTag />, onClick: onBuildingSale, tagId: 'act-sale-tag',
         tag: object.sale ? <>{t('act.forSale')}<b><i className="coin coin--text" aria-hidden />{num(object.sale.price)}</b></> : t('sale.sellBuilding'),
       });
@@ -172,6 +187,7 @@ export const ObjectActions = ({ island, object, reach, onBuildingSale }: { islan
     <div className="act" ref={ref} data-testid="object-actions" style={{ '--cols': Math.min(4, actions.length - (mine ? 2 : 0)) } as CSSProperties}>
       <span className="act__name" data-testid="act-name">
         <b>{def.name}</b>
+        {!infoOpen && def.creatorId && !def.hidden && <IslandDesignOffer compact key={object.id} assetId={def.id} />}
         {place?.label && place.label !== def.name && <i>{place.label}</i>}
         {reach && (
           <span className="act__reach" data-testid="reach-label">

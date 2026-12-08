@@ -6,3 +6,11 @@ export const ownerColor = (owner: string): string => {
   for (let i = 0; i < owner.length; i++) h = (h * 31 + owner.charCodeAt(i)) >>> 0;
   return PALETTE[h % PALETTE.length];
 };
+
+// Stable appraisal bands across islands. The legend and terrain share the same upper bounds.
+export const landValueBands = (base: number) => [
+  { max: base, color: '#64a4bd' },
+  { max: Math.round(base * 1.1), color: '#5bc79e' },
+  { max: Math.round(base * 1.3), color: '#eab467' },
+  { max: Infinity, color: '#da8495' },
+];

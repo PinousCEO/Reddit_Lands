@@ -1,9 +1,9 @@
 # REDDIT_CONSTRAINTS.md — 플랫폼 제약과 대응 결정
 
 조사일: 2026-11-24. 출처는 공식 문서 저장소 `reddit/devvit-docs`(main), 공식 템플릿 `reddit/devvit-template-react` / `-threejs`, npm 레지스트리(`@devvit/web` 0.15.6)다.
-`developers.reddit.com`과 `*.devpost.com`은 조사 환경에서 직접 열람이 막혀 있었다. **해커톤 규칙 원문은 직접 확인하지 못했고** 검색 요약에 의존했다. 제출 전에 사람이 원문을 한 번 읽어야 한다.
+2026-12-07에 대회 규칙과 주최 측 Q&A를 직접 확인해 아래 제출 요건을 갱신했다. 실제 설치와 플레이 결과는 [제출 검수](TEST_REPORT.md)에 기록했다. [공식 규칙](https://redditgameofday2026.devpost.com/rules) · [주최 측 Q&A](https://redditgameofday2026.devpost.com/updates/48086-recording-yesterday-s-build-session-tips)
 
-## 1. 해커톤 (확인 필요 표시 포함)
+## 1. 해커톤 제출 요건
 
 | 항목 | 내용 |
 | --- | --- |
@@ -11,7 +11,7 @@
 | 제출 마감 | 2026-12-08 18:00 PT (한국 시간 12-09 11:00) |
 | 주제 | **Devvit Web으로 만든 "데일리 게임"** |
 | 심사 기준 | Delightful UX / Polish / Reddit-y / Daily(recurring) content — 동일 가중 |
-| 제출물 | 앱 링크, 회원 200명 미만 공개 테스트 서브레딧의 데모 포스트, 설명, 앱 루트 `README.md`. 영상(1분 미만)과 공개 repo는 선택 |
+| 제출물 | 앱 링크, 테스트 서브레딧 링크, 실행 중인 게시물 링크, 영문 설명, 루트 `README.md`. 200명 미만 공개 테스트 커뮤니티를 권장하며 관리자 접근이 가능한 비공개 테스트 커뮤니티도 허용한다. 1분 미만 영상과 공개 저장소는 선택이다. |
 | 주의 | 심사 기간(12-16까지) 동안 앱이 무료로 플레이 가능해야 함. `publish`는 해커톤 종료 후를 권장 |
 
 **설계 영향:** 심사 기준 4개 중 하나가 "매일 반복되는 콘텐츠"다. 이 게임의 오프라인 경제 정산과 세계 뉴스를 **하루 단위 루프**로 전면에 내세운다 (GAME_DESIGN.md §데일리 루프).

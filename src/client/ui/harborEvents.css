@@ -1,0 +1,244 @@
+/* Harbor games: enamel medallions pinned to the lower-left corner of the island. */
+.events {
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: calc(22px + var(--safe-b));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  zoom: var(--ui, 1);
+  pointer-events: none;
+}
+
+.event {
+  --accent: #2c6e72;
+  --size: 62px;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  width: calc(var(--size) + 22px);
+  padding: 4px 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  animation: event-in 620ms cubic-bezier(0.2, 1.55, 0.35, 1) calc(680ms + var(--i) * 95ms) both;
+  -webkit-tap-highlight-color: transparent;
+}
+.event--golf { --accent: #3b6c43; }
+.event--photo { --accent: #b25a44; }
+.event--skip { --accent: #4c6d92; }
+
+@keyframes event-in {
+  from { opacity: 0; transform: translateX(-34px) scale(0.55) rotate(-14deg); }
+  to { opacity: 1; transform: none; }
+}
+
+.event__disc {
+  position: relative;
+  display: block;
+  width: var(--size);
+  height: var(--size);
+  padding: 4px;
+  border-radius: 50%;
+  background: #fbf4e4;
+  box-shadow:
+    0 0 0 2.5px var(--accent),
+    0 0 0 4.5px rgba(251, 244, 228, 0.85),
+    0 11px 18px -8px rgba(58, 40, 26, 0.6),
+    0 2px 3px rgba(58, 40, 26, 0.2);
+  animation: event-bob 3.8s ease-in-out calc(var(--i) * -0.95s) infinite;
+  transition: scale 220ms cubic-bezier(0.2, 1.6, 0.4, 1), box-shadow 160ms ease;
+}
+.event__disc svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+/* A domed enamel face: light caught at the upper left, a soft rim of shade. */
+.event__disc::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 31% 22%, rgba(255, 255, 255, 0.5), transparent 40%),
+    radial-gradient(circle, transparent 60%, rgba(46, 30, 18, 0.26) 100%);
+  pointer-events: none;
+}
+/* Now and then a glint runs across the glaze. */
+.event__disc::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: 1;
+  border-radius: 50%;
+  background: linear-gradient(118deg, transparent 38%, rgba(255, 255, 255, 0.62) 49%, transparent 60%) no-repeat;
+  background-size: 260% 100%;
+  background-position: 140% 0;
+  animation: event-glint 7.5s ease-in-out calc(2.2s + var(--i) * 1.4s) infinite;
+  pointer-events: none;
+}
+@keyframes event-bob {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -2.5px; }
+}
+@keyframes event-glint {
+  0%, 80% { background-position: 140% 0; }
+  94%, 100% { background-position: -45% 0; }
+}
+
+/* A ribbon with swallow-tailed ends carries the name across the foot of the medallion. */
+.event__name {
+  position: relative;
+  z-index: 2;
+  margin-top: -11px;
+  padding: 4px 11px 5px;
+  font: 700 12.5px/1 var(--display);
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+  color: #fffaf0;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 50%, 100% 100%, 0 100%, 6px 50%);
+  rotate: -3deg;
+  filter: drop-shadow(0 2px 0 rgba(46, 30, 18, 0.25));
+  transition: rotate 220ms cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.event:nth-child(even) .event__name { rotate: 2.5deg; }
+
+/* A paper luggage tag hangs from the rim with the number that matters. */
+.event__tag {
+  position: absolute;
+  z-index: 3;
+  top: -6px;
+  left: calc(50% + var(--size) * 0.22);
+  padding: 2px 6px 2px 10px;
+  font: 800 10.5px/1.25 var(--body);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #4b3a2e;
+  background: #fff3cf;
+  border: 1px solid #d5c093;
+  border-radius: 2px 6px 6px 2px;
+  rotate: 10deg;
+  box-shadow: 0 2px 4px rgba(74, 52, 36, 0.22);
+}
+.event__tag::before {
+  content: '';
+  position: absolute;
+  left: 3.5px;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  margin-top: -1.5px;
+  border-radius: 50%;
+  background: #b59f71;
+}
+
+/* Fresh today: a wax seal that pulses until the game is opened. */
+.event__fresh {
+  position: absolute;
+  z-index: 3;
+  top: 3px;
+  right: 9px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f6a58f, #d4604a 70%);
+  border: 2px solid #fffaf0;
+  box-shadow: 0 1px 2px rgba(74, 52, 36, 0.35);
+  animation: event-fresh 2s ease-out infinite;
+}
+@keyframes event-fresh {
+  0% { box-shadow: 0 1px 2px rgba(74, 52, 36, 0.35), 0 0 0 0 rgba(226, 128, 108, 0.65); }
+  70%, 100% { box-shadow: 0 1px 2px rgba(74, 52, 36, 0.35), 0 0 0 9px rgba(226, 128, 108, 0); }
+}
+
+@media (hover: hover) {
+  .event:hover .event__disc { scale: 1.07; }
+  .event:hover .event__name { rotate: 0deg; }
+}
+.event:active .event__disc { scale: 0.92; transition-duration: 80ms; }
+.event:focus-visible { outline: none; }
+.event:focus-visible .event__disc {
+  box-shadow:
+    0 0 0 2.5px var(--accent),
+    0 0 0 6px #dc744e,
+    0 11px 18px -8px rgba(58, 40, 26, 0.6);
+}
+
+/* Little lives inside each scene. */
+.ev-float, .ev-ripple, .ev-fish, .ev-flag, .ev-stamp, .ev-splash, .ev-stone { transform-box: fill-box; }
+.ev-float { transform-origin: 50% 100%; animation: ev-float 2.4s ease-in-out infinite; }
+@keyframes ev-float {
+  0%, 100% { transform: translateY(0) rotate(-5deg); }
+  50% { transform: translateY(1.4px) rotate(5deg); }
+}
+.ev-ripple { transform-origin: center; animation: ev-ripple 2.4s ease-out infinite; }
+.ev-ripple--late { animation-delay: 1.2s; }
+@keyframes ev-ripple {
+  from { transform: scale(0.45); opacity: 0.95; }
+  to { transform: scale(1.5); opacity: 0; }
+}
+.ev-fish { animation: ev-fish 5s ease-in-out infinite; }
+@keyframes ev-fish {
+  0%, 100% { transform: translateX(-2px); }
+  50% { transform: translateX(3px); }
+}
+.ev-flag { transform-origin: 0 50%; animation: ev-flag 1.5s ease-in-out infinite; }
+@keyframes ev-flag {
+  0%, 100% { transform: skewY(0deg) scaleX(1); }
+  50% { transform: skewY(-9deg) scaleX(0.84); }
+}
+.ev-trail circle { animation: ev-trail 1.8s ease-in-out infinite; }
+.ev-trail circle:nth-child(2) { animation-delay: 0.2s; }
+.ev-trail circle:nth-child(3) { animation-delay: 0.4s; }
+@keyframes ev-trail {
+  0%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+.ev-stamp { transform-origin: center; rotate: -7deg; animation: ev-stamp 4.4s ease-in-out infinite; }
+@keyframes ev-stamp {
+  0%, 100% { rotate: -7deg; }
+  50% { rotate: -3deg; }
+}
+.ev-postmark { opacity: 0.55; }
+.ev-arc { animation: ev-arc 1.3s linear infinite; }
+@keyframes ev-arc { to { stroke-dashoffset: -9.2; } }
+.ev-splash { transform-origin: center; animation: ev-ripple 2s ease-out infinite; }
+.ev-splash--late { animation-delay: 0.7s; }
+.ev-stone { animation: ev-stone 2s ease-in-out infinite; }
+@keyframes ev-stone {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(1px, -2px); }
+}
+
+/* Short on height under the tag and guide: two medallions to a row. */
+.events--compact {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  align-items: end;
+  column-gap: 2px;
+}
+
+/* Where the main menu reaches the corner, the medallions stand above it. */
+@media (max-width: 1000px) {
+  .events { bottom: calc(128px + var(--safe-b)); }
+}
+@media (max-width: 460px) {
+  .event { --size: 52px; }
+  .event__disc { padding: 3px; }
+  .event__disc::before, .event__disc::after { inset: 3px; }
+  .event__name { margin-top: -9px; padding: 3px 9px 4px; font-size: 11.5px; }
+  .event__tag { font-size: 10px; }
+}
+/* Side by side: along the bottom on a phone or a short landscape screen, or next to an open guide. */
+.events--row { flex-direction: row; align-items: flex-end; gap: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .events *, .events *::before, .events *::after { animation: none !important; }
+}

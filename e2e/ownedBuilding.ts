@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { InitResponse, SaveIslandResponse } from '../src/shared/api/contracts';
 import type { PlacedObject } from '../src/shared/world/islandGenerator';
+import { getBuiltinAsset } from '../src/shared/assets/catalog';
 
 /** Rebuild a fixture on the same site through the standalone open-land editor, preserving its camera and pedestrian routes. */
 export const buildOwnedBuilding = async (page: Page, headers: Record<string, string>, assetId: string): Promise<PlacedObject> => {
@@ -10,6 +11,9 @@ export const buildOwnedBuilding = async (page: Page, headers: Record<string, str
   const site = island.objects.find(o => o.assetId === assetId && !o.owner);
   if (!site) throw new Error(`Missing unowned fixture site for ${assetId}`);
   const id = `rebuilt-${site.id}`;
+  // A rebuild costs the building's full price; the fixture owner is refunded it so their wallet starts as a new player's.
+  const refund = await page.request.get('/dev/coins?amount=' + (getBuiltinAsset(assetId)?.cost ?? 0), { headers });
+  expect(refund.ok()).toBe(true);
   const objects = island.objects.map(o => o.id === site.id ? { ...o, id } : o);
   const saved = await page.request.post('/api/island/save', { headers, data: { revision: island.revision, grid: island.grid, objects } });
   expect(saved.ok(), await saved.text()).toBe(true);

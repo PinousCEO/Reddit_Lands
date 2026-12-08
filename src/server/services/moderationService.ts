@@ -100,10 +100,14 @@ export const maskEconomy = (economy: EconomyDTO, island: IslandDTO, hidden: Read
   if (hidden.size === 0) return economy;
   const masked = new Set(island.objects.filter((o) => hidden.has(o.assetId)).map((o) => o.id));
   if (masked.size === 0) return economy;
+  let meeting = economy.meeting;
+  if (meeting && masked.has(meeting.siteId)) meeting = undefined;
+  else if (meeting?.shopId && masked.has(meeting.shopId)) meeting = { ...meeting, shopId: undefined };
   const hiddenNames = new Set(economy.places.filter(p => masked.has(p.objectId)).flatMap(p => [p.name, p.label]));
   for (const object of island.objects) if (masked.has(object.id)) hiddenNames.add(getBuiltinAsset(object.assetId)?.name ?? null);
   return {
     ...economy,
+    meeting,
     places: economy.places.map(p => ({
       ...p, boostFrom: p.boostFrom.map(name => hiddenNames.has(name) ? 'Hidden design' : name),
       ...(masked.has(p.objectId) ? { name: 'Hidden design', label: null, firstSale: undefined, recentSales: [], offers: p.offers.map((o, i) => ({ ...o, name: `Item ${i + 1}` })) } : {}),

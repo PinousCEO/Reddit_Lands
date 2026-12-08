@@ -187,6 +187,11 @@ it('preserves drink satiety across a meal and attributes the books across a stor
   expect(first.state.sated).toBeUndefined();
   const second = advance(first.state, 17, [secondOwner], 640);
   expect(second.state.ownerBooks?.['owner-a']).toEqual(first.state.ownerBooks?.['owner-a']);
+  expect(first.state.ownerBooks?.['owner-a'].visitors).toBe(first.state.today.partner.visitors);
+  expect(second.state.ownerBooks?.['owner-b'].sales).toBe(second.state.today.partner.sales - first.state.today.partner.sales);
+  const closed = advance(second.state, 17, [secondOwner], 2880).state.yesterdayOwnerBooks!;
+  expect(closed['owner-a'].sales).toBe(first.state.today.partner.sales);
+  expect(closed['owner-a'].visitors).toBe(first.state.today.partner.visitors);
   expect(second.state.ownerBooks?.['owner-b'].revenue).toBe(second.state.today.partner.revenue - first.state.today.partner.revenue);
   expect(Object.values(second.state.meals ?? {}).every(meal => meal.thirst === undefined)).toBe(true);
 

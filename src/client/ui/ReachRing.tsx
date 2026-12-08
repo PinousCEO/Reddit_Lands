@@ -17,7 +17,7 @@ export const ReachRing = ({ object, reach }: { object: PlacedObject; reach: Obje
       if (!boundary.current || !links.current || !source.current || !engine || revision === engine.groundProjectionRevision) return;
       revision = engine.groundProjectionRevision;
       const points: string[] = [];
-      for (let i = 0; i < 72; i++) {
+      for (let i = 0; reach.radius > 0 && i < 72; i++) {
         const angle = (i / 72) * Math.PI * 2;
         const p = engine.screenAtTile(object.x + Math.cos(angle) * reach.radius, object.z + Math.sin(angle) * reach.radius, 0.06, false);
         if (p) points.push(`${points.length ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`);

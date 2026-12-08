@@ -473,6 +473,12 @@ export type BlueprintMetrics = {
 /** Height of one storey, in tiles (the same figure the floor-area measure uses). */
 export const STOREY_HEIGHT = 1.1;
 
+/** On stilts, an entrance at the lowest occupied level establishes the building's first floor. */
+function entranceLevel(bp: Blueprint): number {
+  const lowest = Math.min(...bp.volumes.map(v => v.elevation ?? 0));
+  return lowest > 0 && bp.volumes.some(v => v.door && (v.elevation ?? 0) === lowest) ? lowest : 0;
+}
+
 /**
  * The same building with more storeys. Walls standing on the ground grow by
  * one storey per added floor and get another row of windows; everything that
@@ -485,14 +491,15 @@ export const raiseBlueprint = (bp: Blueprint, floors: number): Blueprint => {
   const extra = Math.max(0, Math.floor(floors) - 1);
   if (extra === 0 || bp.site || bp.volumes.length === 0) return bp;
   const lift = extra * STOREY_HEIGHT;
-  const ground = bp.volumes.filter((v) => (v.elevation ?? 0) < 0.05);
+  const base = entranceLevel(bp);
+  const ground = bp.volumes.filter(v => (v.elevation ?? 0) < base + 0.05);
   // Anything above the eaves of the lowest ground wall rides up with the roof.
-  const eaves = ground.length > 0 ? Math.min(...ground.map((v) => v.height)) * 0.85 : Infinity;
+  const eaves = ground.length > 0 ? base + Math.min(...ground.map((v) => v.height)) * 0.85 : Infinity;
   return {
     ...bp,
     raised: (bp.raised ?? 0) + extra,
     volumes: bp.volumes.map((v) =>
-      (v.elevation ?? 0) < 0.05
+      (v.elevation ?? 0) < base + 0.05
         ? { ...v, height: v.height + lift, ...(v.windows ? { windows: { ...v.windows, rows: v.windows.rows + extra } } : {}), ...(v.bands ? { bands: { ...v.bands, count: v.bands.count + extra } } : {}) }
         : { ...v, elevation: (v.elevation ?? 0) + lift }
     ),
@@ -501,6 +508,7 @@ export const raiseBlueprint = (bp: Blueprint, floors: number): Blueprint => {
 };
 
 export const measureBlueprint = (bp: Blueprint): BlueprintMetrics => {
+  const base = entranceLevel(bp);
   let floorArea = 0;
   let volume = 0;
   let maxHeight = 0;
@@ -512,7 +520,7 @@ export const measureBlueprint = (bp: Blueprint): BlueprintMetrics => {
     // Added storeys count in full, whatever the height of the original walls was.
     const added = bp.raised ?? 0;
     const storeys = Math.max(1, Math.floor((v.height - added * 1.1) / 1.1)) + added;
-    if ((v.elevation ?? 0) < 0.05) floorArea += area * storeys;
+    if ((v.elevation ?? 0) < base + 0.05) floorArea += area * storeys;
     volume += area * v.height * (1 - (v.taper ?? 0) / 2);
     maxHeight = Math.max(maxHeight, (v.elevation ?? 0) + v.height + v.roof.height);
     if (v.door) doorCount++;

@@ -316,12 +316,15 @@ describe('business API', () => {
     const cafe = island.objects.find((o) => o.assetId === 'builtin:cafe');
     if (!cafe) throw new Error('no cafe');
     await setFixtureBuildingOwner(t.kv, island.id, cafe.id, 't2_alice');
+    // A catalog cafe is a cafe: it opens by itself from what it is, before anybody describes it.
     const before = await t.get(cafe.id);
-    expect(before.business.licensed).toBe(false);
-    expect(before.business.report.mode).toBe('landmark');
+    expect(before.business.licensed).toBe(true);
+    expect(before.business.description).toBe('Seaside Cafe');
+    expect(before.business.report.mode).toBe('shop');
+    expect(before.business.report.approved.map((o) => o.name)).toEqual(['Coffee', 'Cake']);
     expect(before.business.usableArea).toBeGreaterThan(1);
 
-    // One sentence. No shelves or tables to place, nothing to confirm, nothing to pay.
+    // Saying what it is instead takes one sentence. No shelves or tables to place, nothing to confirm, nothing to pay.
     const v = await t.post('/business/validate', { objectId: cafe.id, description: 'We serve coffee and cake' });
     expect(v.status).toBe(200);
     expect(v.body.wallet).toBeUndefined();
@@ -449,10 +452,13 @@ describe('business API', () => {
     expect((await t.api.request('/business/' + shop.id)).status).toBe(403);
     const { economy } = await (await t.api.request('/economy')).json() as EconomyResponse;
     expect(economy.places.find(p => p.objectId === shop.id)?.operatorId).toBe(left.owner);
+    // The cafe opened by itself for the owner of its whole plot; nothing Bob tries changes that.
+    const opened = await t.kv.get('biz:' + island.id + ':' + shop.id);
+    expect(JSON.parse(opened!)).toMatchObject({ operatorId: left.owner, description: 'Seaside Cafe' });
     for (const action of ['validate', 'facility', 'plan', 'price', 'staff', 'upgrade', 'stock']) {
       expect((await t.post('/business/' + action, { objectId: shop.id, description: 'coffee', kind: 'kitchen', delta: 1 })).status).toBe(403);
     }
-    expect(await t.kv.get('biz:' + island.id + ':' + shop.id)).toBeUndefined();
+    expect(await t.kv.get('biz:' + island.id + ':' + shop.id)).toBe(opened);
     t.as(left.owner);
     expect((await t.get(shop.id)).business.canOperate).toBe(true);
     expect((await t.post('/business/validate', { objectId: shop.id, description: 'coffee' })).status).toBe(200);
@@ -539,6 +545,54 @@ describe('a building made from a description opens by itself', () => {
     expect((await api.request(`/business/${cottage.id}`)).status).toBe(403);
     const { economy } = await (await api.request('/economy')).json() as EconomyResponse;
     expect(economy.places.find(p => p.objectId === cottage.id)).toMatchObject({ operatorId: null, licensed: false });
+  });
+});
+
+describe('a catalog building opens as what it is', () => {
+  const town = () => {
+    const kv = createMemoryKv();
+    const ctx = (): RequestContext => ({ postId: 't3_catalog', userId: 't2_alice', username: 'alice', subredditName: 'sub' });
+    const api = createApi({ kv, openBuild: () => true, getContext: ctx });
+    const economy = async () => (await (await api.request('/economy')).json()) as EconomyResponse;
+    return { kv, api, economy };
+  };
+
+  it('a cafe and a market stall are in business the moment they are saved; a cottage stays a home', async () => {
+    const { kv, api, economy } = town();
+    const first = (await (await api.request('/init')).json()) as InitResponse;
+    let state: EditState = { grid: decodeGrid(first.island.grid), objects: first.island.objects };
+    for (const [id, assetId] of [['mycafe', 'builtin:cafe'], ['mystall', 'builtin:stall'], ['myhome', 'builtin:cottage']]) {
+      let placed: EditState | null = null;
+      for (let y = 4; y < 34 && !placed; y++) for (let x = 4; x < 34 && !placed; x++) placed = placeObject(state, { id, assetId, x0: x, y0: y, quarterTurns: 0 });
+      if (!placed) throw new Error('nowhere to place ' + assetId);
+      state = placed;
+    }
+    const saved = await api.request('/island/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: first.island.revision, grid: encodeGrid(state.grid), objects: state.objects } satisfies SaveIslandRequest) });
+    expect(saved.status).toBe(200);
+    // Opened by the save itself, before anybody looks at the business sheet.
+    const menu = async (id: string) => {
+      const raw = await kv.get('biz:' + first.island.id + ':' + id);
+      return raw ? (JSON.parse(raw) as { report: { approved: { name: string }[] } }).report.approved.map(o => o.name) : null;
+    };
+    expect(await menu('mycafe')).toEqual(['Coffee', 'Cake']);
+    expect(await menu('mystall')).toEqual(['Fresh Fruit', 'Vegetables']);
+    expect(await menu('myhome')).toBeNull();
+    const places = (await economy()).economy.places;
+    expect(places.find(p => p.objectId === 'mycafe')).toMatchObject({ licensed: true, operatorId: 't2_alice', label: 'Seaside Cafe' });
+    expect(places.find(p => p.objectId === 'myhome')).toMatchObject({ licensed: false });
+  });
+
+  it('a catalog cafe that became somebody’s without being opened opens at the next settlement', async () => {
+    const { kv, api, economy } = town();
+    const first = (await (await api.request('/init')).json()) as InitResponse;
+    const cafe = first.island.objects.find(o => o.assetId === 'builtin:cafe')!;
+    // The island's own cafe belongs to the village and stays shut.
+    expect((await economy()).economy.places.find(p => p.objectId === cafe.id)).toMatchObject({ licensed: false, operatorId: null });
+    await setFixtureBuildingOwner(kv, first.island.id, cafe.id, 't2_alice');
+    const place = (await economy()).economy.places.find(p => p.objectId === cafe.id)!;
+    expect(place).toMatchObject({ licensed: true, operatorId: 't2_alice' });
+    expect(place.offers.map(o => o.name)).toEqual(['Coffee', 'Cake']);
   });
 });
 

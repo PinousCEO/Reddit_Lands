@@ -6,7 +6,7 @@
     "types": ["node"],
     "rootDir": ".."
   },
-  "include": ["../vite.config.ts", "../vite.standalone.config.ts", "../vitest.config.ts", "../vitest.live.config.ts", "../playwright.config.ts", "../e2e/**/*.ts", "../tools/*.ts"],
+  "include": ["../vite.config.ts", "../vite.standalone.config.ts", "../vitest.config.ts", "../vitest.live.config.ts", "../playwright.config.ts", "../e2e/**/*.ts", "../tools/*.ts", "./harborPreview/**/*.ts"],
   "exclude": [],
   "references": [{ "path": "./tsconfig.server.json" }, { "path": "./tsconfig.shared.json" }]
 }

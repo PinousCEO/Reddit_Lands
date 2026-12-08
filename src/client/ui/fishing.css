@@ -1,0 +1,296 @@
+.fish-view[open] {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #27493f;
+  font-family: inherit;
+  overflow: hidden;
+}
+.fish-view::backdrop {
+  background: transparent;
+}
+.fish-header {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: 14px;
+  right: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+}
+.fish-header div,
+.fish-header button,
+.fish-controls {
+  background: #fff8e9;
+  box-shadow: 0 3px 12px #27433929;
+  border: 1px solid #dfd2af;
+}
+.fish-header div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 15px;
+  border-radius: 22px;
+  font-family: 'Fraunces Variable', Georgia, serif;
+  font-size: 17px;
+  font-weight: 700;
+}
+.fish-header button {
+  border-radius: 50%;
+  color: #324f47;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.fish-header button svg {
+  width: 18px;
+  height: 18px;
+}
+.fish-header small {
+  display: block;
+  font: 600 12px/1.5 'Figtree Variable', sans-serif;
+  color: #4d6153;
+}
+.fish-controls {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 18px;
+  row-gap: 5px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  border-radius: 17px;
+  padding: 12px 14px 12px 19px;
+}
+.fish-message {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.fish-message strong {
+  font: 700 21px/1.12 'Fraunces Variable', Georgia, serif;
+}
+.fish-message span,
+.fish-controls small {
+  font: 600 13px/1.3 'Figtree Variable', sans-serif;
+  color: #536054;
+}
+.fish-controls button {
+  min-height: 46px;
+  min-width: 94px;
+  padding: 0 15px;
+  border: none;
+  border-radius: 11px;
+  background: #32674f;
+  color: #fff9e9;
+  font: 750 15px 'Figtree Variable', sans-serif;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+.fish-controls button:active {
+  background: #244c3b;
+}
+.fish-controls button[aria-disabled='true'] {
+  opacity: 0.68;
+}
+.fish-controls button[data-testid='fish-action'] {
+  grid-row: 1;
+  grid-column: 2;
+}
+.fish-controls small {
+  grid-column: 1/-1;
+  width: 100%;
+}
+.fish-view :focus-visible {
+  outline: 3px solid #e8b447;
+  outline-offset: 2px;
+}
+@media (max-width: 480px) {
+  .fish-controls {
+    width: calc(100% - 24px);
+    padding: 12px;
+    column-gap: 8px;
+  }
+  .fish-message strong {
+    font-size: 19px;
+  }
+  .fish-controls button {
+    min-width: 90px;
+  }
+  .fish-header div {
+    font-size: 15px;
+  }
+}
+
+.fish-controls--catch {
+  width: min(422px, calc(100% - 24px));
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 15px 18px 11px;
+  row-gap: 9px;
+  background: #fff9e9;
+  box-shadow: 0 5px 20px #203f3730, inset 0 1px 0 #fff;
+  border-radius: 7px 17px 8px 16px;
+}
+.catch-note {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+  animation: catch-note-in 0.25s ease-out both;
+}
+.catch-note__title h2 {
+  margin: 0;
+  font: 720 clamp(22px, 3.7vw, 28px) / 1.04 'Fraunces Variable', Georgia, serif;
+  letter-spacing: -0.035em;
+  color: #234b40;
+}
+.catch-note__title i {
+  display: block;
+  margin-top: 3px;
+  font: italic 14px/1.2 Georgia, serif;
+  color: #566b60;
+}
+.catch-note__length {
+  color: #2c584a;
+  font: 630 29px/1 'Fraunces Variable', Georgia, serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.catch-note__length span {
+  font: 650 14px/1 'Figtree Variable', sans-serif;
+}
+.catch-note__ruler {
+  position: relative;
+  grid-column: 1/-1;
+  height: 7px;
+  margin: 9px 0;
+  border-bottom: 1px solid #99a496;
+  background: repeating-linear-gradient(90deg, #a4ad9c 0 1px, transparent 1px 12.5%) left bottom / 100% 6px no-repeat,
+    repeating-linear-gradient(90deg, #bfc6b5 0 1px, transparent 1px 2.5%) left bottom / 100% 3px no-repeat;
+}
+.catch-note__ruler i {
+  position: absolute;
+  bottom: -1px;
+  height: 2px;
+  background: #3c7867;
+}
+.catch-note__ruler i::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 3px;
+  height: 8px;
+  background: #3c7867;
+  border-radius: 2px;
+}
+.catch-note p {
+  grid-column: 1/-1;
+  margin: 0;
+  font: 550 15px/1.32 'Figtree Variable', sans-serif;
+  color: #344f46;
+}
+.catch-status {
+  font: 600 12px/1.3 'Figtree Variable', sans-serif;
+  color: #55665b;
+}
+.fish-controls--catch button[data-testid='fish-action'] {
+  grid-row: 2;
+  grid-column: 2;
+  min-height: 44px;
+}
+.fish-controls--catch .catch-status {
+  grid-row: 2;
+  grid-column: 1;
+}
+@keyframes catch-note-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .catch-note {
+    animation: none;
+  }
+}
+@media (max-height: 480px) and (min-width: 580px) {
+  .fish-controls--catch {
+    left: auto;
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    transform: none;
+    width: min(30%, 265px);
+    padding: 11px 12px;
+    gap: 6px;
+  }
+  .catch-note__title h2 {
+    font-size: 20px;
+  }
+  .catch-note__length {
+    font-size: 21px;
+  }
+  .catch-note {
+    column-gap: 4px;
+  }
+  .catch-note__title i,
+  .catch-note p {
+    font-size: 13px;
+  }
+  .fish-controls--catch button[data-testid='fish-action'] {
+    min-width: 70px;
+  }
+}
+
+.fish-water-input { position: absolute; inset: 0; touch-action: none; cursor: crosshair; }
+.fish-header { pointer-events: none; }
+.fish-header button { pointer-events: auto; }
+
+.fish-water-input:focus-visible { outline-offset: -3px; }
+.fish-aim { pointer-events: none; position: fixed; width: 20px; height: 20px; border: 2px solid #fff9db; border-radius: 50%; box-shadow: 0 0 0 2px #25545b; transform: translate(-50%, -50%); }
+.fish-aim::after { content: ''; position: absolute; inset: 8px; background: #fff9db; border-radius: 100%; }
+
+.pier-lobby { width:min(435px,calc(100% - 22px)); max-height:calc(100dvh - 76px); overflow:auto; }
+.pier-champion, .pier-choices, .pier-book {grid-column:1/-1}
+.pier-champion {display:flex;align-items:center;gap:10px;padding:5px 0 10px;border-bottom:1px solid #c9b786;color:#685421}
+.pier-champion>svg {color:#ae812e;width:32px;height:32px}
+.pier-champion .pier-record-details {flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:baseline;min-width:0}
+.fish-controls .pier-record-details small {grid-column:1;overflow-wrap:anywhere;min-width:0}
+.pier-record-details strong {grid-column:2;grid-row:1;white-space:nowrap}
+.pier-record-details .pier-holder {grid-column:1/-1}
+.pier-holder,.pier-place-name,.pier-companion {display:block;overflow-wrap:anywhere;line-height:1.35}
+.fish-header {gap:10px}
+.fish-header>div,.fish-header>div>span {min-width:0}
+.fish-header button,.fish-header svg {flex-shrink:0}
+.pier-week {display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.pier-choices {display:flex;gap:8px;margin-top:5px}
+.pier-choices button {flex:1;background:#e8efdf;color:#2b513e;font-size:13px;min-height:40px}
+.pier-book {display:grid;grid-template-columns:repeat(3,1fr);gap:5px;text-align:center}
+.pier-book>div {padding:6px 3px;background:#eee9dc;border-radius:8px;display:grid;justify-items:center;align-content:start;gap:3px}
+.pier-book>div.discovered {background:#e3efe8}.pier-book b {font:600 13px Georgia,serif}
+.pier-species {display:grid;place-items:center;width:46px;height:29px;color:#968e7f}
+.pier-species {width:100%;height:37px;filter:grayscale(1);opacity:.55}
+.discovered .pier-species {filter:none;opacity:1}
+.pier-species svg {width:min(82px,100%);height:37px}.pier-book p {grid-column:1/-1;margin:4px 0;font-size:13px}
+.catch-award,.catch-status small {display:block}.catch-award {color:#755818}.skip-controls meter {grid-column:1/-1;width:100%}

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { sharedUniforms } from '../shader/common';
 import { createGlowMaterial, createObjectMaterial, getKitModel } from './objectRenderer';
+import { chibiLook } from '../kit/chibiKit';
+import { chibiCrowd } from '../residents/chibiCrowd';
 
 /**
  * Renders catalog thumbnails from the real kit models with the real object
@@ -12,6 +14,7 @@ import { createGlowMaterial, createObjectMaterial, getKitModel } from './objectR
 export type Thumbnailer = {
   /** PNG data URL with a transparent background, or null for unknown assets. */
   render: (assetId: string, px?: number) => string | null;
+  resident: (seed: number, id: number, staff: boolean) => Promise<string | null>;
   dispose: () => void;
 };
 
@@ -42,6 +45,14 @@ export const createThumbnailer = (renderer: THREE.WebGLRenderer): Thumbnailer =>
   const corner = new THREE.Vector3();
   const right = new THREE.Vector3();
   const upv = new THREE.Vector3();
+  const portraits = new Map<string, string>();
+  let booth: ReturnType<typeof chibiCrowd> | null = null;
+  let disposed = false;
+  const portraitScene = new THREE.Scene();
+  portraitScene.add(sun.clone(), hemi.clone());
+  const portraitCamera = new THREE.OrthographicCamera(-.58, .58, .58, -.58, .1, 12);
+  portraitCamera.position.set(.46, 1.10, 4);
+  portraitCamera.lookAt(0, .53, 0);
 
   const render = (assetId: string, px = 128): string | null => {
     const key = `${assetId}@${px}`;
@@ -75,6 +86,12 @@ export const createThumbnailer = (renderer: THREE.WebGLRenderer): Thumbnailer =>
     camera.bottom = -half;
     camera.updateProjectionMatrix();
 
+    const url = capture(scene, camera, px);
+    if (url) cache.set(key, { geometry: model.body.uuid, url });
+    return url;
+  };
+
+  const capture = (subject: THREE.Scene, view: THREE.Camera, px: number): string | null => {
     const size = px * SS;
     if (!target || target.width !== size) {
       target?.dispose();
@@ -84,18 +101,22 @@ export const createThumbnailer = (renderer: THREE.WebGLRenderer): Thumbnailer =>
     const prevTarget = renderer.getRenderTarget();
     const prevColor = renderer.getClearColor(new THREE.Color());
     const prevAlpha = renderer.getClearAlpha();
-    renderer.setRenderTarget(target);
-    renderer.setClearColor(0x000000, 0);
-    renderer.clear();
-    // Pictures are taken in plain light, even while a lot is spotlit.
+    const shadowUpdate = renderer.shadowMap.needsUpdate;
     const spot = sharedUniforms.uSpotAmount.value;
-    sharedUniforms.uSpotAmount.value = 0;
-    renderer.render(scene, camera);
-    sharedUniforms.uSpotAmount.value = spot;
     const pixels = new Uint8Array(size * size * 4);
-    renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
-    renderer.setRenderTarget(prevTarget);
-    renderer.setClearColor(prevColor, prevAlpha);
+    try {
+      renderer.setRenderTarget(target);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      sharedUniforms.uSpotAmount.value = 0;
+      renderer.render(subject, view);
+      renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(prevColor, prevAlpha);
+      renderer.shadowMap.needsUpdate = shadowUpdate;
+      sharedUniforms.uSpotAmount.value = spot;
+    }
 
     // WebGL rows are bottom-up: flip while copying, then downsample for smooth edges.
     big.width = big.height = size;
@@ -112,14 +133,35 @@ export const createThumbnailer = (renderer: THREE.WebGLRenderer): Thumbnailer =>
     ctx.clearRect(0, 0, px, px);
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(big, 0, 0, px, px);
-    const url = canvas.toDataURL('image/png');
-    cache.set(key, { geometry: model.body.uuid, url });
-    return url;
+    return canvas.toDataURL('image/png');
   };
 
   return {
     render,
+    resident: async (seed, id, staff) => {
+      if (disposed) return null;
+      const look = chibiLook(seed, id, staff);
+      const key = [look.outfit, ...look.colors].join('/');
+      const cached = portraits.get(key);
+      if (cached) return cached;
+      booth ??= chibiCrowd(portraitScene, 1, 1);
+      await booth.ready;
+      if (disposed) return null;
+      booth.reset();
+      // One full-length sitting for the same model and paint used on the street.
+      booth.draw({ ...look, scale: 1 }, 0, 0, 0, -.24, null);
+      booth.upload();
+      const url = capture(portraitScene, portraitCamera, 192);
+      if (url) {
+        if (portraits.size >= 96) portraits.delete(portraits.keys().next().value!);
+        portraits.set(key, url);
+      }
+      return url;
+    },
     dispose: () => {
+      disposed = true;
+      booth?.dispose();
+      portraits.clear();
       target?.dispose();
       objectMat.dispose();
       glowMat.dispose();

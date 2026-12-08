@@ -117,10 +117,11 @@ export const newLandIn = (claims: readonly Claim[], userId: string, rect: Rect):
 };
 
 /** May this player buy this rectangle? Tiles of it they already own are left out of the purchase and of the price. */
-export const canClaim = (size: number, objects: readonly PlacedObject[], claims: readonly Claim[], rect: Rect, userId: string): ClaimCheck => {
+export const canClaim = (size: number, objects: readonly PlacedObject[], claims: readonly Claim[], rect: Rect, userId: string, fishingCourt?: Rect): ClaimCheck => {
   if (!Number.isInteger(rect.x0) || !Number.isInteger(rect.y0) || !Number.isInteger(rect.w) || !Number.isInteger(rect.d)) return { ok: false, reason: 'size' };
   if (rect.w < 1 || rect.d < 1 || rect.w > MAX_CLAIM_SIDE || rect.d > MAX_CLAIM_SIDE) return { ok: false, reason: 'size' };
   if (rect.x0 < EDIT_MARGIN || rect.y0 < EDIT_MARGIN || rect.x0 + rect.w > size - EDIT_MARGIN || rect.y0 + rect.d > size - EDIT_MARGIN) return { ok: false, reason: 'bounds' };
+  if(fishingCourt && overlaps(rect,fishingCourt)) return { ok:false,reason:'occupied' };
   for (const c of claims) if (c.owner !== userId && overlaps(rect, c)) return { ok: false, reason: 'taken' };
   const pieces = newLandIn(claims, userId, rect);
   const tiles = pieces.reduce((n, p) => n + p.w * p.d, 0);

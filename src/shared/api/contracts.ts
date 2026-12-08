@@ -17,6 +17,12 @@ export type IslandDTO = {
   objects: PlacedObject[];
   /** Land bought by players. Missing on islands stored before land existed. */
   claims?: Claim[];
+  /** Enables the coastal freight ledger on this island. */
+  coastalTrade?: boolean;
+  passengerTerminals?: [string, string];
+  rental?: { objectId: string; landlord: string; landlordName: string; price: number;
+    tenant?: { id: string; name: string; until: number } };
+  coastChangedAt?: number;
   latestBuild?: { objectId: string; builder: string; at: number };
   createdAt: number;
   /** Optimistic-concurrency / cache-busting revision. */
@@ -107,11 +113,16 @@ export type StudioJobDTO = {
   result?: CreateAssetResponse;
   error?: ApiError;
 };
+/** A Studio order waiting behind the one being made. `body` is the exact order the job will be created from. */
+export type StudioQueuedOrderDTO = { id: string; prompt: string; createdAt: number; body: string; daily?: boolean; price?: number; site?: StudioSite };
+/** The player's waiting orders, and orders the server started on its own while the game was closed. */
+export type StudioBacklogDTO = { orders: StudioQueuedOrderDTO[]; started: StudioJobDTO[] };
 export type ListAssetRequest = { assetId: string; price: number };
 export type ListAssetResponse = { listing: ListingDTO };
 export type ReportRequest = { assetId: string; reason: 'offensive' | 'sexual' | 'hate' | 'spam' | 'other' };
 export type ReportResponse = { reported: true; /** True once enough players reported it to hide it for everyone. */ hiddenForAll: boolean };
-export type BuyRequest = { listingId: string };
+export type DesignOffer = Pick<ListingDTO, 'id' | 'price' | 'sellerId'>;
+export type BuyRequest = { listingId: string; expectedPrice?: number };
 export type BuyResponse = { asset: AssetDef; wallet: WalletDTO; paid: number };
 
 /** The client sends the whole edited area; the server re-validates all of it. */
@@ -162,7 +173,21 @@ export type ValidateRequest = { objectId: string; description: string };
 export type PriceRequest = { objectId: string; offerId: string; price: number };
 
 /** One building or landmark in the island's books. */
+/** A mini-game crown held on this island: the biggest fish landed here, or the golfer who has got furthest here. */
+export type CrownGame = 'fishing' | 'golf';
+export type IslandChampionDTO = {
+  game: CrownGame;
+  /** Null for a record kept from before records carried who set them: matched by name then. */
+  userId: string | null;
+  name: string;
+  /** What it was for: "Sea bass · 68 cm", "Level 7". */
+  detail: string;
+};
+
 export type PlaceDTO = {
+  coastalBusiness?: 'fishery' | 'pier';
+  /** Crowns its operator holds on this island. Word gets round, and residents come to see the champion's place. */
+  crown?: CrownGame[];
   objectId: string;
   name: string;
   operatorId: string | null;
@@ -172,11 +197,21 @@ export type PlaceDTO = {
   /** Opened within the last two days: residents are curious about it. */
   isNew: boolean;
   attraction: number;
+  /**
+   * Guests and paid sales under the current operator: since they took the place over, like the money below. For a
+   * village place, the place's day.
+   */
   visitorsToday: number;
   salesToday: number;
   /** The same counts from the last closed day (0 when there was none). */
   visitorsYesterday: number;
   salesYesterday: number;
+  /** The place's whole day, whoever ran it: what its grade gauge counts and the island's totals add up. */
+  placeVisitorsToday: number;
+  placeSalesToday: number;
+  placeVisitorsYesterday: number;
+  placeSalesYesterday: number;
+  /** The current operator's first sale and latest receipts there (a buyer is not shown the seller's). */
   firstSale?: { at: number; name: string; price: number };
   recentSales: { seq: number; at: number; name: string; price: number }[];
   revenueToday: number;
@@ -226,12 +261,14 @@ export type PlaceDTO = {
   offers: { id: string; name: string; mode: 'product' | 'service' | 'admission'; price: number; /** Where the price sits in its allowed range: 0 lowest, 1 highest. */ dear: number; dailyLimit: number; soldToday: number }[];
 };
 
-export type VisitDTO = { stayedHome?: boolean; reason?: VisitReason; skippedId?: string; seq: number; slice: number; resident: number; objectId: string; offer: string | null; price: number };
+export type VisitDTO = { stayedHome?: boolean; likesShop?: boolean; reason?: VisitReason; skippedId?: string; seq: number; slice: number; resident: number; objectId: string; offer: string | null; price: number };
 
 /** One owner on the island's ranking. */
 export type RankDTO = { userId: string; name: string; places: number; /** Net income of all their places today. */ today: number; /** Everything their places ever paid them on this island. */ total: number };
 
 export type EconomyDTO = {
+  /** Residents and day visitors present today. */
+  peoplePresent?: number;
   population: number;
   day: number;
   /** What kind of day it is on the island today and tomorrow (see sim.ts ISLAND_EVENTS). */
@@ -239,10 +276,16 @@ export type EconomyDTO = {
   tomorrow: string;
   /** Owners by what they earned today, best first. */
   ranking: RankDTO[];
-  ownerNet: Record<string, { today: number; yesterday: number | null; revenue: number; costs: number }>;
+  attributedActivity?: boolean;
+  growthContributors?: string[];
+  ownerNet: Record<string, { visitorsToday?: number; salesToday?: number; busiest?: number; variety?: number; busiestYesterday?: number; today: number; yesterday: number | null; visitorsYesterday?: number; salesYesterday?: number; revenue: number; costs: number }>;
   places: PlaceDTO[];
+  /** Who holds each mini-game crown on this island. */
+  champions?: IslandChampionDTO[];
   /** The latest real visits, oldest first (replayed by the client as walking residents). */
   recent: VisitDTO[];
+  rests?: import('../economy/seating').SeatRest[];
+  meeting?: import('../economy/meetings').Meeting;
   nextSliceInMs: number;
 };
 
@@ -287,7 +330,11 @@ export type BuyLandResponse = { island: IslandDTO; wallet: WalletDTO; paid: numb
 export type BuildingTradeResponse = { island: IslandDTO; wallet: WalletDTO; paid: number };
 export type LandParcelDTO = { claim: Claim; appraisal: number; canList: boolean; restriction?: string; includedObjects: number };
 export type LandMarketResponse = { revision: number; parcels: LandParcelDTO[] };
-export type LandQuoteResponse = { revision: number; price: number; appraisal: number };
+/** Tile values in row order within the requested rectangle. */
+export type LandQuoteTile = { value: number; status: 'owned' | 'free' | 'paid' };
+/** Row-major assessed values; zero marks ground unavailable for a new claim. */
+export type LandValueMap = { revision: number; width: number; base: number; values: number[] };
+export type LandQuoteResponse = { revision: number; price: number; appraisal: number; tiles: LandQuoteTile[] };
 
 export type ApiError = {
   status: 'error';

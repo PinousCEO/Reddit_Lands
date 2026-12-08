@@ -15,6 +15,8 @@ export type PlacedObject = {
   /** Current owner. Set by the server on placement or transfer. */
   owner?: string;
   ownerName?: string;
+  /** Server timestamp when a marine sculpture opened at its current location. */
+  coastalSince?: number;
   /** A listing for this placed building. Its revision identifies the offer the buyer saw. */
   sale?: { sellerId: string; price: number; listedRevision: number };
   /** Storeys, when a building has been built up (2 or more). Set by the server only, when a floor is paid for. */

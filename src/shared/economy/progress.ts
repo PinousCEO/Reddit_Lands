@@ -57,11 +57,26 @@ export const REQUESTS = {
   varietyMost: 4,
 } as const;
 
-/** Today's three requests. The same for everybody on the island, fixed by its seed, so they can be compared. */
-export const requestKindsFor = (seed: number, day: number): RequestKind[] => {
+/**
+ * What is asked in place of a variety request somebody cannot meet: guests or sales, which any open place grows from its
+ * own yesterday. (Not profit: its floor of 100 can be more than a lone cola machine clears in a day.)
+ */
+const SUBSTITUTE_REQUESTS: readonly RequestKind[] = ['visitors', 'sales'];
+
+/**
+ * Today's three requests. The same for everybody on the island, fixed by its seed, so they can be compared, with one
+ * exception: nobody is asked for something they cannot do. Somebody whose places sell fewer than two different things
+ * (one vending machine, a fish farm) cannot sell more kinds today, so they are asked for visitors or sales instead.
+ */
+export const requestKindsFor = (seed: number, day: number, offers: number = REQUESTS.floor.variety): RequestKind[] => {
   const pool = [...TRADE_REQUESTS];
   const take = (salt: number): RequestKind => pool.splice(Math.min(pool.length - 1, Math.floor(hash2(day, salt, seed + 71) * pool.length)), 1)[0];
-  return ['build', take(1), take(2)];
+  const kinds: RequestKind[] = ['build', take(1), take(2)];
+  const variety = kinds.indexOf('variety');
+  if (variety < 0 || offers >= REQUESTS.floor.variety) return kinds;
+  const instead = SUBSTITUTE_REQUESTS.filter(kind => !kinds.includes(kind));
+  kinds[variety] = instead[Math.floor(hash2(day, 3, seed + 71) * instead.length)];
+  return kinds;
 };
 
 /** What an owner's places did in a day, in the terms requests are asked in. */
@@ -83,20 +98,21 @@ export type OwnerDay = {
 export const ownerDays = (economy: EconomyDTO, userId: string, builtToday: boolean): { today: OwnerDay; yesterday: OwnerDay | null; offers: number } => {
   const mine = economy.places.filter(p => p.operatorId === userId && p.licensed);
   const net = economy.ownerNet[userId];
+  const empty = economy.attributedActivity && !net ? 0 : undefined;
   const today: OwnerDay = {
-    visitors: mine.reduce((sum, p) => sum + p.visitorsToday, 0),
-    sales: mine.reduce((sum, p) => sum + p.salesToday, 0),
+    visitors: net?.visitorsToday ?? empty ?? mine.reduce((sum, p) => sum + p.visitorsToday, 0),
+    sales: net?.salesToday ?? empty ?? mine.reduce((sum, p) => sum + p.salesToday, 0),
     profit: net?.today ?? 0,
-    busiest: mine.reduce((most, p) => Math.max(most, p.visitorsToday), 0),
-    variety: mine.reduce((sum, p) => sum + p.offers.filter(o => o.soldToday > 0).length, 0),
+    busiest: net?.busiest ?? empty ?? mine.reduce((most, p) => Math.max(most, p.visitorsToday), 0),
+    variety: net?.variety ?? empty ?? mine.reduce((sum, p) => sum + p.offers.filter(o => o.soldToday > 0).length, 0),
     build: builtToday ? 1 : 0,
   };
-  const visitors = mine.reduce((sum, p) => sum + (p.visitorsYesterday ?? 0), 0);
-  const yesterday: OwnerDay | null = net && net.yesterday !== null && visitors > 0 ? {
+  const visitors = net?.visitorsYesterday ?? mine.reduce((sum, p) => sum + (p.visitorsYesterday ?? 0), 0);
+  const yesterday: OwnerDay | null = net && net.yesterday !== null && (visitors > 0 || (net.salesYesterday ?? 0) > 0) ? {
     visitors,
-    sales: mine.reduce((sum, p) => sum + (p.salesYesterday ?? 0), 0),
+    sales: net.salesYesterday ?? mine.reduce((sum, p) => sum + (p.salesYesterday ?? 0), 0),
     profit: net.yesterday,
-    busiest: mine.reduce((most, p) => Math.max(most, p.visitorsYesterday ?? 0), 0),
+    busiest: net.busiestYesterday ?? mine.reduce((most, p) => Math.max(most, p.visitorsYesterday ?? 0), 0),
     variety: 0,
     build: 0,
   } : null;
@@ -112,7 +128,8 @@ export const dayFactor = (seed: number, day: number): number => {
 /** What a request asks for today: a little more than yesterday on a like day, and never less than the floor. */
 export const requestTarget = (kind: RequestKind, yesterday: OwnerDay | null, factor: number, offers: number): number => {
   if (kind === 'build') return 1;
-  // Different things on the menu: all of them up to four, and one more than a single-item shop has.
+  // Different things on the menu: all of them, up to four. It is only asked of somebody who sells at least two
+  // (see requestKindsFor), so it is never more than they have.
   if (kind === 'variety') return Math.max(REQUESTS.floor.variety, Math.min(REQUESTS.varietyMost, offers));
   const step = REQUESTS.step[kind];
   const asked = yesterday ? Math.ceil((yesterday[kind] * factor * REQUESTS.growth) / step) * step : 0;
@@ -155,3 +172,46 @@ export const tipJar = (record: TipRecord, revenueToday: number, revenueYesterday
 /** The record after the jar was emptied: everything left so far counts as taken, also what did not fit. */
 export const emptiedTips = (day: number, revenueToday: number, revenueYesterday: number): TipRecord =>
   ({ day, today: tipsOn(revenueToday), yesterday: tipsOn(revenueYesterday) });
+
+/**
+ * A shop that changes hands: its jar fills from what its operator took in since taking it over (the place's money is
+ * the operator's, see EcoState.placeBooks), so tips left before a sale never pass to the buyer. A seller who did not
+ * empty the jar before selling leaves those tips behind. What each operator took out is kept apart, so buying a shop
+ * back the same day does not pay its earlier tips twice.
+ */
+export type TipLedger = { day: number; by: Record<string, { today: number; yesterday: number }> };
+
+const tipLedgerOf = (raw: unknown, operatorId: string): TipLedger | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const v = raw as { day?: unknown; today?: unknown; yesterday?: unknown; by?: unknown };
+  if (typeof v.day !== 'number' || !Number.isSafeInteger(v.day)) return null;
+  if (v.by && typeof v.by === 'object') {
+    const by: TipLedger['by'] = {};
+    for (const [id, r] of Object.entries(v.by as Record<string, { today?: unknown; yesterday?: unknown }>)) {
+      if (r && Number.isFinite(r.today) && Number.isFinite(r.yesterday)) by[id] = { today: Number(r.today), yesterday: Number(r.yesterday) };
+    }
+    return { day: v.day, by };
+  }
+  // Kept before receipts were per operator: it is taken to be the current operator's.
+  return Number.isFinite(v.today) && Number.isFinite(v.yesterday) ? { day: v.day, by: { [operatorId]: { today: Number(v.today), yesterday: Number(v.yesterday) } } } : null;
+};
+
+/** What this operator has already taken out of the jar, as it stands on this island day. */
+export const tipRecordFor = (raw: unknown, operatorId: string, day: number): TipRecord => {
+  const ledger = tipLedgerOf(raw, operatorId);
+  const mine = ledger?.by[operatorId];
+  return rollTips(ledger && mine ? { day: ledger.day, ...mine } : null, day);
+};
+
+/** The receipts after this operator emptied the jar. Other operators' receipts are kept while they still count. */
+export const emptiedTipLedger = (raw: unknown, operatorId: string, day: number, revenueToday: number, revenueYesterday: number): TipLedger => {
+  const ledger = tipLedgerOf(raw, operatorId);
+  const by: TipLedger['by'] = {};
+  for (const [id, receipt] of Object.entries(ledger?.by ?? {})) {
+    const rolled = rollTips({ day: ledger!.day, ...receipt }, day);
+    if (rolled.today || rolled.yesterday) by[id] = { today: rolled.today, yesterday: rolled.yesterday };
+  }
+  const after = emptiedTips(day, revenueToday, revenueYesterday);
+  by[operatorId] = { today: after.today, yesterday: after.yesterday };
+  return { day, by };
+};

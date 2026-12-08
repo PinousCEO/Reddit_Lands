@@ -4,7 +4,7 @@ import { buildOwnedBuilding } from './ownedBuilding';
 
 /** The island's clock and light, sound, name tags over businesses, and the daily gift. */
 
-type SoundState = { started: boolean; muted: boolean; running: boolean; musicNotes: number; fxPlayed: number };
+type SoundState = { started: boolean; muted: boolean; running: boolean; musicNotes: number; fxPlayed: number; track: string | null };
 type W = { __sound: { state: () => SoundState; craft: (on: boolean) => void; isCrafting: () => boolean }; __engine: { getMood: () => string } };
 const soundState = (page: import('@playwright/test').Page): Promise<SoundState> => page.evaluate(() => (window as unknown as W).__sound.state());
 
@@ -52,7 +52,8 @@ test('sound starts on the first touch, plays music and effects, and can be muted
   expect((await soundState(page)).started).toBe(false);
   await page.mouse.click(640, 300);
   await expect.poll(async () => (await soundState(page)).running).toBe(true);
-  // The tune is being played: notes keep getting scheduled.
+  // The background song ("Cozy Game Loop") is read from the app and plays, not the generated fallback.
+  await expect.poll(async () => (await soundState(page)).track, { timeout: 15000 }).toBe('playing');
   const n0 = (await soundState(page)).musicNotes;
   await expect.poll(async () => (await soundState(page)).musicNotes, { timeout: 8000 }).toBeGreaterThan(n0);
   // Something real happens (the ledger opens): an effect plays.

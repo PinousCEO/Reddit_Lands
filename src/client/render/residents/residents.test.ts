@@ -1,6 +1,72 @@
 import { expect, it } from 'vitest';
+import { InstancedMesh } from 'three';
+import { chibiLook } from '../kit/chibiKit';
 import type { TerrainField } from '../terrain/terrainField';
 import { createResidents } from './residents';
+
+it('walks the assigned resident onto the rotated seat once and releases it when furniture leaves', async () => {
+  const size = 9;
+  const people = createResidents({ size, heightAt: () => .4 } as TerrainField, 17, 2);
+  const seat = { x: 4.58, z: 4.5, baseX: 4.5, baseZ: 4.5, height: .235, yaw: Math.PI / 2 };
+  const furniture = { id: 'custom-chair', kind: 'landmark' as const, weight: 0, x0: 4, y0: 4, w: 1, d: 1, seat };
+  const rest = { seatId: furniture.id, x: 4.5, z: 4.5, shopId: 'bakery', slice: 10, resident: 5 };
+  try {
+    await people.ready;
+    people.setWorld({ size, road: new Uint8Array(size*size), blocked: new Uint8Array(size*size) });
+    people.setPlaces([furniture]);
+    people.setCount(9);
+    const before = people.residentAt(5)!;
+    people.setRests([rest, { ...rest, resident: 4 }]);
+    people.update(.05, 0);
+    expect(people.residentAt(5)?.mode).toEqual('walk');
+    expect(Math.hypot(people.residentAt(5)!.x-before.x,people.residentAt(5)!.z-before.z)).toBeLessThan(.1);
+    for (let f=0;f<750 && people.residentAt(5)?.mode !== 'sit';f++) people.update(.04, f*.04);
+    expect(people.residentAt(5)).toMatchObject({ x:seat.x, z:seat.z, yaw:seat.yaw, mode:'sit', likedShop:'bakery', visible:true });
+    expect(people.snapshot().filter(p=>p.mode==='sit')).toHaveLength(1);
+    const mesh = people.group.getObjectByName('chibi-'+chibiLook(17,5).outfit) as InstancedMesh;
+    const index = mesh.userData.characters.findIndex((look: {id:number})=>look.id===5);
+    const pose = { morphTargetInfluences: Array(9).fill(0) };
+    mesh.getMorphAt(index,pose as Parameters<typeof mesh.getMorphAt>[1]);
+    expect(pose.morphTargetInfluences[8]).toBe(1);
+    people.setPlaces([]);
+    expect(people.residentAt(5)?.mode).toBe('idle');
+    people.setPlaces([furniture]);
+    people.setRests([rest]);
+    for (let f=0;f<300;f++) people.update(.05,f*.05);
+    expect(people.snapshot().every(p=>p.mode!=='sit')).toBe(true);
+    people.setRests([{...rest,slice:11}]);
+    for (let f=0;f<1200;f++) people.update(.05,f*.05);
+    expect(people.snapshot().every(p=>p.mode!=='sit')).toBe(true);
+  } finally { people.dispose(); }
+});
+
+it('locates one named resident by ID even beyond a two-person drawing budget', async () => {
+  const seed = 31, size = 5, visitor = 97;
+  const people = createResidents({ size, heightAt: () => 0 } as TerrainField, seed, 2);
+  try {
+    await people.ready;
+    people.setWorld({ size, road: new Uint8Array(25), blocked: new Uint8Array(25) });
+    people.setPlaces([{ id: 'shop', kind: 'shop', x0: 2, y0: 2, w: 1, d: 1, weight: 1 }]);
+    people.setCount(100);
+    const original = people.residentAt(visitor);
+    people.spotlight(visitor);
+    expect(people.residentAt(visitor)).toEqual(original);
+    expect(people.sendTo(visitor, 'shop', true)).toBe(visitor);
+    expect(people.sendTo(visitor, 'shop', true)).toBeNull();
+    people.update(1/60, 0);
+    const look = chibiLook(seed, visitor);
+    const body = people.group.getObjectByName('chibi-' + look.outfit) as InstancedMesh;
+    const drawn = people.group.children as InstancedMesh[];
+    expect(drawn.reduce((n,m) => n+m.count,0)).toBe(2);
+    expect(people.residentAt(visitor)?.visible).toBe(true);
+    const index = people.snapshot().slice(0,visitor).filter((p,i) => p.visible && chibiLook(seed,i).outfit===look.outfit).length;
+    const palette = ['firstDyes', 'lastDyes'].flatMap(name => {
+      const attr = body.geometry.getAttribute(name);
+      return Array.from({ length: attr.itemSize }, (_, channel) => attr.getComponent(index, channel));
+    });
+    expect(palette).toEqual(look.colors.map(hex => Number.parseInt(hex.slice(1), 16)));
+  } finally { people.dispose(); }
+});
 
 it('places pending residents on the single free tile even after the walkable area moves', () => {
   const size = 40;
@@ -95,7 +161,7 @@ it('keeps paid receipts until each actor reaches the front, including long walks
     const line: number[] = [], served: number[] = [];
     let clock = 0;
     for (let n = 0; n < 10; n++) {
-      const actor = people.sendTo(0, shop.id, true, (id, at) => {
+      const actor = people.sendTo(n, shop.id, true, (id, at) => {
         expect(at).not.toBeNull();
         expect(people.serving(shop.id, id)).toBe(true);
         expect(clock).toBeGreaterThan(16);
@@ -114,6 +180,7 @@ it('keeps paid receipts until each actor reaches the front, including long walks
     expect(served).toHaveLength(10);
     expect(served).toEqual(line);
     // Another sale that is interrupted by a closing gets exactly one cancellation.
+    for (let frame = 0; frame < 120 && people.queueLength(shop.id); frame++) people.update(1/30,clock += 1/30);
     const cancelled: (number | null)[] = [];
     const actor = people.sendTo(0, shop.id, true, (id, at) => cancelled.push(at ? null : id));
     expect(actor).not.toBeNull();

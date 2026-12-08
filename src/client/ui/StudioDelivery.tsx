@@ -9,15 +9,23 @@ import { ModelViewer } from './ModelViewer';
 import { Thumb } from './Thumb';
 import './studioDelivery.css';
 
-const titles = {
+export const titles = {
   submitting: 'craft.sending', queued: 'craft.queued', generating: 'craft.making', reviewing: 'craft.reviewing',
   revising: 'craft.revising', reconnecting: 'craft.connecting', ready: 'craft.ready', failed: 'studio.failed',
 } as const;
-type Stage = keyof typeof titles;
+export type Stage = keyof typeof titles;
 type Site = NonNullable<StudioJobDTO['site']>;
 
+/** Where a Studio job is, as one of the dial's stages. */
+export function jobStage(job: StudioJobDTO, submitting: boolean, reconnecting: boolean): Stage {
+  const active = job.status === 'queued' || job.status === 'generating';
+  if (active && submitting) return 'submitting';
+  if (active && reconnecting) return 'reconnecting';
+  return job.status === 'generating' ? job.phase ?? 'generating' : job.status;
+}
+
 /** The three arcs stand for queue, modelling and review. The worker does not report a percentage. */
-function WorkDial({ stage, segment }: { stage: Stage; segment: number }) {
+export function WorkDial({ stage, segment }: { stage: Stage; segment: number }) {
   return <span className="work-dial" role="progressbar" aria-label={t(titles[stage])} aria-valuetext={t(titles[stage])} data-testid="studio-delivery-progress">
     <svg className="work-dial__rim" viewBox="0 0 40 40" aria-hidden="true">
       {[0, 1, 2].map(i => <circle key={i} cx="20" cy="20" r="17" pathLength="100" strokeDasharray="29 71"
@@ -109,8 +117,8 @@ export function StudioDelivery({ onShelf = false }: { onShelf?: boolean }) {
     {finished.filter(done => done.id !== job?.id && done.site?.islandId === islandId && !placed?.some(o => o.assetId === done.result?.asset.id)).map(done =>
       <Delivery key={viewer + '/done/' + done.id} job={done} site={done.site} onShelf={false} viewer={viewer} done />)}
     {current}
-    {waiting.filter(order => order.site.islandId === islandId).map((order, i) =>
-      <SiteMarker key={'wait/' + order.id} site={order.site} stage="queued" testId="studio-queued">
+    {waiting.filter(order => order.site?.islandId === islandId).map((order, i) =>
+      <SiteMarker key={'wait/' + order.id} site={order.site!} stage="queued" testId="studio-queued">
         <WorkDial stage="queued" segment={-1} />
         <span className="craft-caption" role="status">{t('craft.waiting', { n: i + 1 })}</span>
         <button type="button" className="craft-failure__dismiss craft-wait__cancel" onClick={() => useGame.getState().cancelQueuedDesign(order.id)}
