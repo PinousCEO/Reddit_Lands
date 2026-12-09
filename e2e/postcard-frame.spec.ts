@@ -11,7 +11,7 @@ type Engine = {
   groundHeight(x: number, z: number): number;
   rig: { camera: OrthographicCamera; captureView(): TestView; restoreView(view: TestView): void; isMoving(): boolean };
 };
-const shots = 'C:/Users/dlfgu/AppData/Local/Temp/lands-judge-eye/';
+const shots = 'e2e/shots/';
 
 /** Places a photo frame through the normal save route on the first free tile near the village square. */
 async function placeFrame(page: Page, headers: Record<string, string>): Promise<PlacedObject> {

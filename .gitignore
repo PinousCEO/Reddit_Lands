@@ -17,3 +17,10 @@ design/*
 !design/lands-logos-island/
 design/lands-logos-island/*
 !design/lands-logos-island/10-sunrise-paper.png
+
+# Working notes for development (task lists, test logs, agent instructions) stay on this machine.
+CLAUDE.md
+TASKS.md
+DEVELOPMENT_PLAN.md
+REDDIT_CONSTRAINTS.md
+TEST_REPORT.md

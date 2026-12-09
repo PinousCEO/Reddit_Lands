@@ -4,7 +4,7 @@
 
 Each Lands post holds one shared 3D island. You might put a shop beside a busy square while a neighbor builds a quieter street around a landmark. The residents have names, preferences and a memory of where they have been. Tap a regular to follow them through town. Their next stop might be the place that just opened next door.
 
-[Reddit app listing](https://developers.reddit.com/apps/lands-game) · [Test community](https://www.reddit.com/r/lands_game_dev/) · [Island post in the test community](https://www.reddit.com/r/lands_game_dev/comments/1yfxftz/)
+[Play the demo post](https://www.reddit.com/r/lands_game_dev/comments/1yfxftz/) · [Reddit app listing](https://developers.reddit.com/apps/lands-game) · [Community](https://www.reddit.com/r/lands_game_dev/)
 
 ## Your first visit
 
@@ -14,19 +14,17 @@ Each Lands post holds one shared 3D island. You might put a shop beside a busy s
 4. **Finish a daily request.** Tap the progress line under the island name to open the board. Once a request is complete, collect its Coins. You can earn the building reward before your first customer arrives.
 5. **Meet your regulars.** Open a shop with repeat visitors and choose **Regulars**. A resident appears after a second visit. Tap their portrait to follow them. Next day, check yesterday’s earnings and the island’s new requests.
 
-For a design of your own, choose **Build → Objects → Create new** and drag across your land to mark where it should stand (up to 12 × 12 tiles), then describe it and order it. Whatever you were building stays exactly as it is while the piece is made; when it is ready, **View design** appears on the spot and **Place here** sets it down in the same unsaved build. With no spot in mind, choose **No spot yet? Design it by size** there, or **Market → Create**: the Studio workshop takes a size on a small isometric board instead. The finished piece shows how many sea and land tiles it needs, and waits in **Objects → Owned** and in a corner notice until you place it. While one piece is being made you can queue up to five more; the line keeps moving even after you close the game. One design up to 3 × 3 is free per UTC day. You can also buy a license to a neighbor’s listed design with Coins.
+For a design of your own, choose **Build → Objects → Create new** and drag across your land to mark where it should stand (up to 12 × 12 tiles), then describe it and order it. Whatever you were building stays exactly as it is while the piece is made; when it is ready, **View design** appears on the spot and **Place here** sets it down in the same unsaved build. With no spot in mind, choose **No spot yet? Design it by size** there, or **Market → Create**: the Studio workshop takes a size on a small isometric board instead, and the finished piece waits in **Objects → Owned** until you place it. You can queue up to five more while one is being made. One design up to 3 × 3 is free per UTC day. You can also buy a license to a neighbor’s listed design with Coins.
 
 ## Harbor games
 
 Four games are pinned as medallions in the lower-left corner of the island. A tag on each shows real progress: the island's fishing record, your golf level, or your best stone-skipping score. Postcards and stone skipping carry a red seal until you open them that UTC day, because their requests and targets change daily.
 
-Tap **Fishing**, then **Board boat** to fish from the stern. Drag to look around, then tap the water to place your float in front of a swimming fish. Small nibbles rock the float. Reel when it goes under. Signed-in anglers keep a catch journal across islands in the subreddit. Catch all three species to unlock a pearl float. The offshore fishing trophy carries the name of the angler who landed the island’s longest fish. The winning fish swims inside the glass trophy at a size proportional to its measured length. All four faces show the holder, species and length. A longer catch takes the title, and a tie stays with the first holder. The five-by-five monument and the boats sit outside the buildable coast. A village angler fishes aboard until players take their seats. Other island visitors can watch from the island. A separate weekly record starts each Monday UTC.
+Tap **Fishing**, then **Board boat** to fish from the stern. Drag to look around, then tap the water to place your float in front of a swimming fish. Small nibbles rock the float. Reel when it goes under. Signed-in anglers keep a catch journal across islands in the subreddit. Catch all three species to unlock a pearl float. The offshore fishing trophy carries the name of the angler who landed the island’s longest fish, and the winning fish swims inside the glass at a size proportional to its length. A longer catch takes the title, and a tie stays with the first holder. A separate weekly record starts each Monday UTC.
 
-Tap the floating green off the west shore, or the **Mini golf** medallion. Drag back and release, or tap to aim, adjust power and press Putt. The same deck changes after each clear: tees, cups, bridges and flower beds vary by level. Sink a putt to earn 25–100 personal points. At 100, 300 and 600 points, earn a new ball finish and 75, 150 and 300 Coins respectively. Every 500 points after 600 awards 75 Coins. Signed-in players resume their next level across this community’s islands.
+Tap the floating green off the west shore, or the **Mini golf** medallion. Drag back and release, or tap to aim, adjust power and press Putt. The same deck changes after each clear: tees, cups, bridges and flower beds vary by level. Sink a putt to earn 25–100 personal points. At 100, 300 and 600 points, earn a new ball finish and 75, 150 and 300 Coins respectively. Every 500 points after 600 awards 75 Coins. Signed-in players resume their next level across this community’s islands. The golfer who has cleared the most levels while playing on an island holds that island’s golf crown.
 
-Tap the camera-topped postcard rack near the village square, or the **Postcards** medallion, to photograph the live island. On islands without a public street lamp, the rack stands on the first tee’s terrace. Frame both daily subjects for a stamp. Signed-in players keep their latest six prints per island and can hang one outside each of their shops for visitors to see.
-
-The golfer who has cleared the most levels while playing on an island holds that island’s golf crown.
+Tap the camera-topped postcard rack near the village square, or the **Postcards** medallion, to photograph the live island. Frame both daily subjects for a stamp. Signed-in players keep their latest six prints per island and can hang one outside each of their shops for visitors to see.
 
 Tap **Skip stones** to play three throws. Tap the water to aim, hold to choose the distance, and release to throw. Landing the first bounce inside the ring earns 12 points, a near miss earns 6, and each skip adds 1. The three targets change daily. Your best score stays on this device.
 
@@ -56,7 +54,7 @@ The same spotlight answers other questions about the island:
 ## Made for Reddit
 
 - **One post, one island.** After installation, a moderator chooses **Discover a new island** in the subreddit menu. Everyone who opens that game post visits the same land and buildings. Another post in the same subreddit has its own map. Your Coins, Studio Gold and design licenses travel with you between those posts. Each subreddit installation has its own economy.
-- **Neighbors shape your trade.** A landmark can draw residents to nearby shops. A fishery can ship through another player's harbor, and the harbor owner earns a share when the fish sell.
+- **Neighbors shape your trade.** A landmark draws residents to the shops around it, and benches and trees help too. A rival shop that serves the same need next door splits the customers. Land costs more where the streets are busy, so a good spot is worth claiming early. A fishery can ship through another player's harbor, and the harbor owner earns a share when the fish sell.
 - **Players trade with each other**: designs in the market (the creator earns on every copy), plots of land, and whole buildings.
 - **Guestbooks and mail.** Sign the guestbook of any plot or shop, or write to its owner privately.
 - **Listings are announced in the comments.** When a player puts a plot or a building up for sale, the app posts one line under the island bulletin: who is selling, what, for how much and where on the map. Each property is announced at most once a day.
@@ -132,8 +130,8 @@ Three.js renders the island, including buildings assembled from blueprints and s
 
 Run `npm run typecheck`, `npm test` and `npm run build` to check the TypeScript, simulation and Reddit bundle. For local browser checks, install Chrome and run `npm run test:e2e`.
 
-On an installation upgrade, the server logs its storage and two-player play checks against Devvit Redis. A moderator can run these again from **Run game checks**. Dated results and the scope of testing are in the [test report](TEST_REPORT.md).
+On an installation upgrade, the server logs its storage and two-player play checks against Devvit Redis. A moderator can run these again from **Run game checks**.
 
 ## More
 
-`GAME_DESIGN.md`, `ARCHITECTURE.md`, `ART_DIRECTION.md`, `ECONOMY_RULES.md`, `AI_VALIDATION_SPEC.md`, `REDDIT_CONSTRAINTS.md`, `TASKS.md`, `TEST_REPORT.md`.
+Design notes, written in Korean: `GAME_DESIGN.md`, `ARCHITECTURE.md`, `ART_DIRECTION.md`, `ECONOMY_RULES.md`, `AI_VALIDATION_SPEC.md`.
