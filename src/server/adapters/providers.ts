@@ -131,8 +131,8 @@ Add requested distinctive details as your own triangle meshes. In 4 by 2 local s
 };
 
 /**
- * OpenAI structured-output generator (verified against the live API with
- * tools/live-gallery, see TEST_REPORT.md). Requires `api.openai.com` in devvit.json
+ * OpenAI structured-output generator (verified against the live API).
+ * Requires `api.openai.com` in devvit.json
  * permissions.http.domains and the key stored as a Devvit secret.
  */
 export const createOpenAiGenerator = (apiKey: string, model: string, fetchImpl: FetchLike, effort: 'low' | 'medium' | 'high' = 'low'): AssetGenerator => ({

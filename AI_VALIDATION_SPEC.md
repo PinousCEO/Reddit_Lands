@@ -142,7 +142,7 @@ Devvit 정책상 Gemini와 OpenAI만 가능하다. `LlmProvider { compile(system
 - 메뉴·진열 칸이 모자라거나 바닥에 안 들어가는 품목은 반려되며 무엇이 필요한지 표시한다.
 - 추가된 도구(총 17개): `measure_floor`(부지, 내부 바닥, 설치 내역, 남은 바닥), `calculate_menu_slots`, `plan_floor`. `calculate_daily_limit`은 같은 시설을 나눠 쓰는 품목 수(`sharing`)를 받는다.
 - 공개: 허가된 품목과 가격, 동시 수용 인원은 `GET /api/economy`의 `places[].offers`로 누구나 본다(건물 카드에 표시).
-- 실제 OpenAI(gpt-6-luna) 확인 결과는 TEST_REPORT.md 참조. "백화점만큼 크다", "바닥 500타일" 같은 주장은 결과에 영향이 없다.
+- 실제 OpenAI(gpt-6-luna) 확인을 마쳤다. "백화점만큼 크다", "바닥 500타일" 같은 주장은 결과에 영향이 없다.
 
 ## 규칙 v3 (2026-11-25): 자연어 한 번으로 구성, 시설은 무료
 

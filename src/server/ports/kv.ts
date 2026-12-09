@@ -2,7 +2,7 @@
  * Storage port. Game services depend on this, never on Devvit directly, so the
  * same code runs on Devvit Redis, in the standalone dev server and in tests.
  * Only operations that Devvit Redis supports are exposed (no sets / lists /
- * key scans — see REDDIT_CONSTRAINTS.md).
+ * key scans).
  */
 export type KeyValueStore = {
   get: (key: string) => Promise<string | undefined>;

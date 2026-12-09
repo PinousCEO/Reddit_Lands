@@ -6,7 +6,7 @@
  * only OpenAI / Gemini are permitted AI providers. So "AI 3D generation" in the
  * policy-safe path means: LLM -> structured Blueprint JSON -> our own kit.
  * Every blueprint is rendered with the same materials and proportions, which
- * also gives us art-style unification for free. See REDDIT_CONSTRAINTS.md.
+ * also gives us art-style unification for free.
  *
  * Blueprints are untrusted input (LLM or user authored): always pass them
  * through sanitizeBlueprint() before storing or rendering.
